@@ -30,6 +30,8 @@ pub struct Settings {
     pub concurrency: usize,
     /// Segundos que un worker tiene una tarea antes de que vuelva a la cola.
     pub task_lease_secs: u64,
+    /// Carpeta con el build de VLKR Studio, servido en `/studio`.
+    pub studio_dir: Option<PathBuf>,
 }
 
 fn var(nombres: &[&str]) -> Option<String> {
@@ -72,6 +74,7 @@ impl Settings {
             retention_days: numero(&["VLKR_RETENTION_DAYS", "VEKDOCS_RETENTION_DAYS"], 0),
             concurrency: numero(&["VLKR_CONCURRENCY"], (cpus / 2).max(1)),
             task_lease_secs: numero(&["VLKR_TASK_LEASE_SECONDS"], 300),
+            studio_dir: var(&["VLKR_STUDIO_DIR"]).map(PathBuf::from),
         }
     }
 
@@ -90,6 +93,7 @@ impl Settings {
             retention_days: 0,
             concurrency: 2,
             task_lease_secs: 60,
+            studio_dir: None,
         }
     }
 }

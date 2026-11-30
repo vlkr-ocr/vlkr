@@ -15,6 +15,7 @@
 [n8n y WhatsApp](#-n8n-y-whatsapp) ·
 [Workers con GPU](#-workers-con-gpu) ·
 [Recetas](#-recetas) ·
+[Studio](#️-vlkr-studio) ·
 [API](#-api)
 
 </div>
@@ -305,6 +306,9 @@ Las `VEKDOCS_*` y `VEKOCR_*` del stack anterior se aceptan de respaldo.
 | `GET` | `/v1/events` | Flujo SSE de cambios de estado |
 | `POST` | `/v1/corrections` | Correcciones humanas (`gold: true`) |
 | `GET` | `/v1/corrections/export` | Correcciones como set gold (JSONL) |
+| `GET` | `/v1/corrections/stats` | Correcciones por campo y si alcanzan para entrenar |
+| `POST` | `/v1/training/trigger` · `GET /v1/training/jobs` | Lanzar `VLKR_TRAINING_COMMAND` e historial |
+| `GET` | `/v1/analytics/summary?days=` | Por estado, nivel, backend y tipo; tasas de revisión y escalado |
 | `GET` | `/v1/schemas` · `/v1/models` · `/v1/pools` | Recetas, backends, workers |
 | `POST` | `/ocr` | Contrato de servidor OCR; `?format=text` para `kon-ingesta` |
 | `GET` | `/health` · `/openapi.json` · `/metrics` | Salud, contrato, Prometheus |
@@ -339,6 +343,25 @@ curl --data-binary @factura.pdf -H "content-type: application/pdf" \
 ```
 
 </details>
+
+## 🖍️ VLKR Studio
+
+La revisión humana y el entrenamiento, servidos por el propio `vlkr` en **`/studio`** (la imagen Docker ya lo trae):
+
+| Página | Qué haces |
+| --- | --- |
+| **Documentos** | Subes documentos y ves la cola en vivo (estado, backend, nivel) |
+| **Revisión** | Solo lo que vlkr marcó como dudoso: documento a un lado con las cajas de los campos, campos al otro con su validador; corriges y marcas como gold |
+| **Recetas** | Qué campos espera cada tipo de documento, con qué patrón y validador |
+| **Entrenamiento** | Cuántas correcciones hay, lanzar `VLKR_TRAINING_COMMAND`, historial y log; exportar el set gold |
+| **Panel técnico** | Salud, workers por pool, backends por nivel y analítica (por estado, nivel, backend y tipo) |
+
+```bash
+cd studio && npm ci && npm run build
+VLKR_STUDIO_DIR=studio/build vlkr serve      # → http://127.0.0.1:8015/studio/
+```
+
+Dentro de Kitsuden, el kon [`kon-vlkr`](https://github.com/Kitsuden/kitsuden-kons) lo sirve en `/api/vlkr/studio` con la sesión y los permisos de Kitsuden. Detalles en [`studio/README.md`](studio/README.md).
 
 ## 🔁 El ciclo de mejora
 
@@ -384,7 +407,8 @@ Release de la versión 0.1 en Windows, un solo proceso:
 - [ ] Recorte del documento, perspectiva y detector de layout
 - [ ] Almacén Postgres + S3 para varios nodos
 - [ ] Nodo de comunidad de n8n
-- [ ] VLKR Studio y kon de Kitsuden
+- [x] VLKR Studio (revisión, recetas, entrenamiento, analítica)
+- [x] Kon de Kitsuden (`kon-vlkr`)
 
 ## 🧩 Estructura
 
@@ -395,6 +419,7 @@ crates/
   vlkr-eval      CER, WER, F1 por campo, gate de promoción
   vlkr-server    API, almacén, webhooks, workers por pools
   vlkr           el binario: serve, worker, run, eval, doctor
+studio/          VLKR Studio (SvelteKit estático)
 examples/        vlkr.yml, worker-gpu.yml, recetas.yml
 ```
 

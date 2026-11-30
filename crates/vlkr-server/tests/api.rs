@@ -220,3 +220,43 @@ async fn correcciones_se_exportan_como_gold() {
     assert_eq!(campos["total"], "10.99");
     assert_eq!(campos["ruc"], "1-2-3");
 }
+
+#[tokio::test]
+async fn estadisticas_analitica_y_entrenamiento() {
+    let (r, _) = app_con(Settings::para_pruebas(temp()), INFRA, RECETAS).await;
+    let v = json_de(
+        r.clone()
+            .oneshot(
+                Request::post("/v1/read?document_type=factura")
+                    .header("content-type", "text/plain")
+                    .body(Body::from("RUC: 1-2-3"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(v["status"], "review", "falta el total: {v}");
+    let id = v["job_id"].as_str().unwrap();
+    r.clone()
+        .oneshot(
+            Request::post("/v1/corrections")
+                .header("content-type", "application/json")
+                .body(Body::from(json!({"job_id": id, "fields": {"total": "5.00"}}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let s = json_de(r.clone().oneshot(Request::get("/v1/corrections/stats").body(Body::empty()).unwrap()).await.unwrap()).await;
+    assert_eq!(s["total"], 1);
+    assert_eq!(s["by_field"]["total"], 1);
+    let a = json_de(r.clone().oneshot(Request::get("/v1/analytics/summary?days=1").body(Body::empty()).unwrap()).await.unwrap()).await;
+    assert_eq!(a["total"], 1);
+    assert_eq!(a["by_status"]["review"], 1);
+    assert_eq!(a["by_tier"]["0"], 1);
+    // Sin VLKR_TRAINING_COMMAND, entrenar es un 409 claro, no un fallo mudo.
+    if std::env::var("VLKR_TRAINING_COMMAND").is_err() {
+        let t = r.oneshot(Request::post("/v1/training/trigger").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(t.status(), StatusCode::CONFLICT);
+    }
+}

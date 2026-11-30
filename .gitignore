@@ -5,3 +5,8 @@
 /dist
 *.pyc
 .env
+
+# VLKR Studio
+/studio/node_modules
+/studio/build
+/studio/.svelte-kit

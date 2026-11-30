@@ -1,0 +1,6 @@
+target
+vlkr-data
+studio/node_modules
+studio/build
+studio/.svelte-kit
+.git

@@ -7,6 +7,7 @@ pub mod openapi;
 pub mod pool;
 pub mod settings;
 pub mod store;
+pub mod training;
 pub mod worker;
 
 use std::collections::BTreeMap;

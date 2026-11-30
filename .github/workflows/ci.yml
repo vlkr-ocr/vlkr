@@ -17,6 +17,22 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --locked
 
+  studio:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: studio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: studio/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm run build
+
   docker:
     runs-on: ubuntu-latest
     steps:
@@ -25,5 +41,6 @@ jobs:
       - name: La imagen arranca y responde /health
         run: |
           docker run -d --name vlkr -p 8015:8015 -e VLKR_API_KEYS=ci vlkr
-          for i in $(seq 1 30); do curl -fs http://localhost:8015/health && exit 0; sleep 1; done
-          docker logs vlkr; exit 1
+          for i in $(seq 1 30); do curl -fs http://localhost:8015/health && break; sleep 1; done
+          curl -fs http://localhost:8015/health || { docker logs vlkr; exit 1; }
+          curl -fs http://localhost:8015/studio/ | grep -q "VLKR Studio" || { echo "Studio no se sirve"; exit 1; }

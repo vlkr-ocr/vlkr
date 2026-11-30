@@ -46,7 +46,8 @@ fn no_existe() -> ApiError {
 
 pub fn router(app: Shared) -> Router {
     let limite = app.settings.max_file_bytes + app.settings.max_file_bytes / 2 + 64 * 1024;
-    Router::new()
+    let studio = app.settings.studio_dir.clone();
+    let r = Router::new()
         .route("/v1/read", post(leer))
         .route("/v1/jobs", post(encolar).get(listar))
         .route("/v1/jobs/:id", get(ver))
@@ -55,6 +56,10 @@ pub fn router(app: Shared) -> Router {
         .route("/v1/events", get(eventos))
         .route("/v1/corrections", post(corregir))
         .route("/v1/corrections/export", get(exportar))
+        .route("/v1/corrections/stats", get(estadisticas))
+        .route("/v1/training/trigger", post(entrenar))
+        .route("/v1/training/jobs", get(entrenamientos))
+        .route("/v1/analytics/summary", get(analitica))
         .route("/v1/schemas", get(esquemas))
         .route("/v1/schemas/:tipo", get(esquema))
         .route("/v1/models", get(modelos))
@@ -66,8 +71,20 @@ pub fn router(app: Shared) -> Router {
         .route("/ocr", post(ocr_contrato))
         .route("/metrics", get(metricas))
         .route("/health", get(salud))
-        .route("/openapi.json", get(openapi))
-        .layer(middleware::from_fn_with_state(app.clone(), autenticar))
+        .route("/openapi.json", get(openapi));
+    // VLKR Studio (estático) en /studio, si VLKR_STUDIO_DIR apunta a su build.
+    // Las páginas son públicas; sus llamadas a /v1 siguen pidiendo clave.
+    let r = match studio {
+        Some(d) => {
+            let indice = d.join("index.html");
+            r.nest_service(
+                "/studio",
+                tower_http::services::ServeDir::new(d).fallback(tower_http::services::ServeFile::new(indice)),
+            )
+        }
+        None => r,
+    };
+    r.layer(middleware::from_fn_with_state(app.clone(), autenticar))
         .layer(DefaultBodyLimit::max(limite))
         .with_state(app)
 }
@@ -90,7 +107,7 @@ fn clave_de(h: &HeaderMap) -> Option<String> {
 
 async fn autenticar(State(app): State<Shared>, req: Request, next: Next) -> Response {
     let ruta = req.uri().path().to_string();
-    if ruta == "/health" || ruta == "/openapi.json" {
+    if ruta == "/health" || ruta == "/openapi.json" || ruta == "/studio" || ruta.starts_with("/studio/") {
         return next.run(req).await;
     }
     let dada = clave_de(req.headers());
@@ -448,34 +465,40 @@ struct Exportar {
 /// Correcciones como set gold (JSONL), la última por trabajo. Es el formato
 /// que lee `vlkr eval run --dataset`.
 async fn exportar(State(app): State<Shared>, Query(q): Query<Exportar>) -> Response {
-    let mut ultimas: BTreeMap<String, Value> = BTreeMap::new();
-    for c in app.store.correcciones().await {
-        if q.gold == Some(true) && c["gold"] != json!(true) {
-            continue;
-        }
-        if let Some(id) = c["job_id"].as_str() {
-            ultimas.insert(id.to_string(), c);
-        }
-    }
-    let base = app.store.dir_entradas();
-    let mut out = String::new();
-    for (id, c) in ultimas {
-        let mut campos = c["original_fields"].as_object().cloned().unwrap_or_default();
-        if let Some(m) = c["fields"].as_object() {
-            for (k, v) in m {
-                campos.insert(k.clone(), v.clone());
-            }
-        }
-        let linea = json!({
-            "file": base.join(&id).to_string_lossy(),
-            "document_type": c["document_type"],
-            "text": c["text"].as_str().map(str::to_string).or_else(|| c["original_text"].as_str().map(str::to_string)),
-            "fields": campos,
-        });
-        out.push_str(&linea.to_string());
-        out.push('\n');
-    }
+    let (out, _) = crate::training::dataset_gold(&app, q.gold == Some(true)).await;
     ([(header::CONTENT_TYPE, "application/x-ndjson")], out).into_response()
+}
+
+async fn estadisticas(State(app): State<Shared>) -> Json<Value> {
+    Json(crate::training::estadisticas_correcciones(&app).await)
+}
+
+#[derive(Deserialize, Default)]
+struct Disparo {
+    #[serde(default)]
+    version: Option<String>,
+}
+
+async fn entrenar(State(app): State<Shared>, cuerpo: Option<Json<Disparo>>) -> Result<Response, ApiError> {
+    let v = cuerpo.map(|Json(d)| d.version).unwrap_or_default();
+    match crate::training::disparar(&app, v).await {
+        Ok(e) => Ok((StatusCode::ACCEPTED, Json(json!(e))).into_response()),
+        Err(m) => Err(ApiError(StatusCode::CONFLICT, "VLKR_E_TRAINING", m)),
+    }
+}
+
+async fn entrenamientos(State(app): State<Shared>, Query(q): Query<Limite>) -> Json<Value> {
+    let n = q.limit.unwrap_or(20).clamp(1, 200);
+    Json(json!({"data": crate::training::listar(&app, n).await}))
+}
+
+#[derive(Deserialize)]
+struct Ventana {
+    days: Option<u64>,
+}
+
+async fn analitica(State(app): State<Shared>, Query(q): Query<Ventana>) -> Json<Value> {
+    Json(crate::training::analitica(&app, q.days.unwrap_or(7).clamp(1, 365)).await)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
