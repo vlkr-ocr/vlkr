@@ -29,6 +29,7 @@ COPY --from=studio /studio/build /usr/share/vlkr/studio
 USER vlkr
 ENV VLKR_LISTEN=0.0.0.0:8015 \
     VLKR_DATA_DIR=/data \
+    VLKR_STUDIO_DIR=/usr/share/vlkr/studio \
     VLKR_LOG_JSON=true
 VOLUME /data
 EXPOSE 8015
