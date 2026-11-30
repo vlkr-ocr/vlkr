@@ -1,0 +1,407 @@
+<div align="center">
+
+# ⚔️ Valkyr · `vlkr`
+
+**Lee cédulas, facturas y comprobantes en un VPS sin GPU.<br>Valida lo que lee. Escala a un modelo caro solo cuando hace falta.**
+
+[![Licencia MIT](https://img.shields.io/badge/licencia-MIT-2ea44f)](LICENSE)
+[![Rust](https://img.shields.io/badge/hecho_en-Rust-dea584?logo=rust)](https://www.rust-lang.org)
+[![Estado](https://img.shields.io/badge/estado-0.1_alpha-orange)](#-estado-y-hoja-de-ruta)
+[![Binario](https://img.shields.io/badge/binario-10_MB-blue)](#-números-medidos)
+[![RAM](https://img.shields.io/badge/RAM_en_reposo-~17_MB-blue)](#-números-medidos)
+
+[Empezar en 1 minuto](#-empezar-en-1-minuto) ·
+[Cómo decide](#-cómo-decide) ·
+[n8n y WhatsApp](#-n8n-y-whatsapp) ·
+[Workers con GPU](#-workers-con-gpu) ·
+[Recetas](#-recetas) ·
+[API](#-api)
+
+</div>
+
+---
+
+```text
+foto de WhatsApp ──▶ vlkr ──▶ { "status": "ok", "fields": { "numero": "8-123-456", "nombre": "JUAN PEREZ" } }
+                      │
+                      ├─ ¿se leyó bien en CPU?           → responde, sin gastar nada
+                      ├─ ¿dudoso? ¿RUC con dígito mal?   → sube al worker con GPU o a la API
+                      └─ ¿foto movida?                   → "unreadable": pide otra foto
+```
+
+## ✨ Por qué vlkr
+
+| Si usas… | El problema | Lo que hace vlkr |
+| --- | --- | --- |
+| Un LLM de visión para todo | Pagas tokens hasta por una foto nítida, y te dice "confianza 1.0" sobre un RUC mal leído | Lee primero en CPU; solo escala lo difícil; **los validadores deciden**, no la confianza del modelo |
+| Tesseract a pelo | Te da texto, no campos, y no sabe cuándo se equivocó | Extrae campos por receta, los normaliza y los valida |
+| Un stack de OCR en Python | GB de imagen, torch, arranque lento; no cabe junto a n8n | Un binario de 10 MB que arranca al instante |
+| Un servicio en la nube | El documento sale de tu red | `cpu-only` garantiza que nada sale; cada respuesta dice si algo salió |
+
+> **No es un modelo de OCR.** Usa los de otros —Tesseract, PaddleOCR-VL, GLM-OCR, Claude, Google— y los cambia por configuración. Lo que aporta es **la decisión**: cuándo basta, cuándo escalar y cuándo no creerle a nadie.
+
+## 🚀 Empezar en 1 minuto
+
+```bash
+docker build -t vlkr .                               # trae Tesseract (es/en) y Poppler
+docker run -p 8015:8015 vlkr
+```
+
+> La imagen `ghcr.io/vlkr-ocr/vlkr` se publica con la primera versión etiquetada.
+
+```bash
+curl -F file=@cedula.jpg -F document_type=cedula http://localhost:8015/v1/read
+```
+
+<details>
+<summary><b>Ver la respuesta completa</b></summary>
+
+```json
+{
+  "job_id": "2db8e4757a0a46bb94bf470fca1f114c",
+  "status": "ok",
+  "document_type": "cedula",
+  "fields": {
+    "numero": { "value": "8-123-456", "confidence": 0.94, "valid": true, "bbox": [112, 80, 160, 24], "page": 1 },
+    "nombre": { "value": "JUAN PEREZ", "confidence": 0.91 }
+  },
+  "text": "REPÚBLICA DE PANAMÁ ...",
+  "needs_review": false,
+  "route": { "route": "cpu-then-api", "tiers_tried": [1], "backends_tried": ["tesseract"], "backend": "tesseract", "tier": 1, "escalated": false },
+  "cost": { "external_calls": 0, "left_server": false, "pages": 1 },
+  "timing_ms": 840
+}
+```
+
+- `status` es lo primero que mira un bot: `ok` sigue, `review` pide confirmación, `unreadable` pide otra foto.
+- `fields` es lo que consume una app; `text` y `markdown` son para un LLM.
+- `route` y `cost` dicen por dónde pasó el documento y si salió de tu servidor.
+
+</details>
+
+<details>
+<summary><b>Otras formas de instalarlo</b></summary>
+
+```bash
+cargo install --git https://github.com/vlkr-ocr/vlkr vlkr   # hoy, desde el repo
+```
+
+Con la primera versión publicada:
+
+```bash
+cargo install vlkr        # crates.io
+pip install vlkr          # el mismo binario, empaquetado para PyPI (como ruff y uv)
+uvx vlkr run factura.pdf  # sin instalar nada
+```
+
+Fuera de Docker, los niveles 0 y 1 con escaneados necesitan `tesseract` (con `spa`) y `pdftoppm` (Poppler). `vlkr doctor` te dice qué falta.
+
+</details>
+
+## 🧠 Cómo decide
+
+```mermaid
+flowchart TD
+    A[📄 Documento] --> Q{¿Foto legible?}
+    Q -- no --> U[❌ unreadable<br/>pide otra foto]
+    Q -- sí --> T0[Nivel 0 · texto digital<br/><i>gratis</i>]
+    T0 -->|PDF sin texto| T1[Nivel 1 · OCR en CPU<br/><i>Tesseract, en el VPS</i>]
+    T0 --> G
+    T1 --> G{🛡️ Gate}
+    G -- pasa --> OK[✅ ok]
+    G -- dudoso --> T2[Nivel 2 · worker con GPU<br/><i>PaddleOCR-VL, GLM-OCR…</i>]
+    T2 --> G2{🛡️ Gate}
+    G2 -- pasa --> OK
+    G2 -- dudoso --> T3[Nivel 3 · API externa<br/><i>Claude, Google, OpenAI</i>]
+    T3 --> G3{🛡️ Gate}
+    G3 -- pasa --> OK
+    G3 -- dudoso --> R[⚠️ review<br/>el mejor candidato + motivos]
+```
+
+**El gate** combina señales; ninguna sola decide:
+
+| Señal | De dónde sale | ¿Se cree siempre? |
+| --- | --- | --- |
+| Confianza del OCR | Por palabra, del nivel 1 | Solo si el backend la da y es fiable |
+| Campos obligatorios | La receta | Sí |
+| Validadores | Dígito verificador de CURP y NIT, cédula y RUC de Panamá, fechas posibles, montos | Sí, gane quien gane |
+| Calidad de imagen | Nitidez y resolución, medidas antes del OCR | Sí |
+
+> Un modelo de visión que dice 1.0 sobre un NIT con el dígito verificador mal **termina en `review`**. Eso es lo que vlkr vende.
+
+**Dentro de un nivel**, el segundo backend es respaldo del primero: solo se prueba si el primero falla (caído, sin clave, sin workers). Un resultado dudoso no se reintenta en el mismo nivel: sube.
+
+### Rutas
+
+Elige el recorrido por receta, por tipo de documento o por petición (`route=`):
+
+| Ruta | Recorrido | Cuándo |
+| --- | --- | --- |
+| `cascade` | 0 → 1 → 2 → 3 | Por defecto |
+| `cpu-only` | 0 → 1 | Nada sale del servidor |
+| `direct-gpu` | 2 | Hay GPU siempre; tablas complejas |
+| `cpu-then-api` | 0 → 1 → 3 | Sin GPU propia; lo difícil se paga por uso |
+| `api-only` | 3 | Volumen bajo, sin ganas de operar modelos |
+
+## 📱 n8n y WhatsApp
+
+```mermaid
+sequenceDiagram
+    participant W as WhatsApp
+    participant N as n8n
+    participant V as vlkr
+    W->>N: llega una foto
+    N->>W: descarga el adjunto (con el token de Meta)
+    N->>V: POST /v1/read · file + document_type=cedula
+    V-->>N: { status, fields, review_reasons }
+    alt status = ok
+        N->>W: "Listo, Juan. Cédula 8-123-456 ✅"
+    else status = review
+        N->>W: "¿Tu nombre es JUAN PEREZ?"
+    else status = unreadable
+        N->>W: "La foto salió movida, ¿me mandas otra?"
+    end
+```
+
+<details>
+<summary><b>Configurar el nodo HTTP Request de n8n</b></summary>
+
+| Campo | Valor |
+| --- | --- |
+| Method | `POST` |
+| URL | `http://vlkr:8015/v1/read?document_type=cedula` |
+| Authentication | Header `x-api-key: <tu clave>` |
+| Send Body | Binary file → el adjunto descargado por el nodo de WhatsApp |
+
+Si el documento tarda más que `VLKR_READ_WAIT_SECONDS` (25 s), vlkr responde `202` con `job_id` y sigue en segundo plano: consulta `GET /v1/jobs/{id}` o usa `callback_url` para que te avise.
+
+> Las URL de adjuntos de WhatsApp Cloud API piden el token de Meta, y vlkr no lo tiene (ni debe). Por eso n8n descarga el archivo y lo envía como `file`. `source_url` sirve para enlaces sin credenciales.
+
+</details>
+
+## 🖥️ Workers con GPU
+
+El modelo de Prefect: el servidor tiene colas, los workers **se conectan ellos** y piden trabajo.
+
+```mermaid
+flowchart LR
+    subgraph VPS["VPS barato (con n8n)"]
+        S[vlkr serve<br/>niveles 0 y 1]
+    end
+    subgraph POD["Pod con GPU · cualquier red"]
+        W[vlkr worker --pool gpu] --> M[vLLM · PaddleOCR-VL]
+    end
+    W -- "GET /v1/workers/{id}/next (petición larga)" --> S
+    W -- "POST resultado crudo" --> S
+```
+
+```bash
+# en el pod con GPU: sin puerto abierto, sin IP fija
+vllm serve PaddlePaddle/PaddleOCR-VL --port 8000 &
+vlkr worker --config examples/worker-gpu.yml \
+  --server https://vlkr.midominio.com --pool gpu --token "$VLKR_WORKER_TOKEN"
+```
+
+- **El worker no decide nada**: lee y devuelve el resultado crudo. Validar y escalar es trabajo del servidor.
+- Si un worker deja de latir, su tarea **vuelve a la cola**; tras 3 intentos, la cascada pasa al respaldo.
+- Sin workers vivos, la cascada **no espera**: sigue al siguiente backend o devuelve `review`.
+- ¿Ya usas Prefect? No necesitas estos workers: un flow llama a `/v1/jobs` o ejecuta `vlkr run`.
+
+## 🧾 Recetas
+
+El comportamiento por tipo de documento vive en un archivo que va a git:
+
+```yaml
+types:
+  cedula:
+    route: cpu-then-api          # si la CPU no alcanza, directo a la API
+    country: panama              # corrige O→0, S→5… solo en la parte numérica de los IDs
+    fields:
+      numero:
+        pattern: '\b((?:\d{1,2}|PE|E|N)(?:AV|PI)?-\d{1,4}-\d{1,6})\b'
+        validator: cedula_pa
+        required: true
+      nombre: { labels: ["Nombre"], normalize: mayusculas, required: true }
+```
+
+<details>
+<summary><b>Todo lo que acepta una receta</b></summary>
+
+| Clave | Para qué |
+| --- | --- |
+| `route` | `cascade`, `cpu-only`, `direct-gpu`, `cpu-then-api`, `api-only` |
+| `min_confidence` | Umbral del OCR (0.8 u 80) |
+| `min_image_quality` | Por debajo, `unreadable` sin gastar OCR |
+| `country` | `panama`, `mexico`, `colombia`: corrección de IDs |
+| `accounting` | `(1,000.00)` → `-1000.00` |
+| `fields.<campo>` | `pattern` o `labels`, `validator`, `normalize` (`fecha`, `monto`, `mayusculas`), `required` |
+| `required_fields`, `validators` | Atajos sin definir `fields` |
+| `pools` | Qué pool atiende cada nivel: `{"2": gpu}` |
+| `vision` | `max_pages` y `dpi` para niveles 2 y 3 |
+
+**Validadores:** `cedula_pa`, `ruc_pa`, `curp_mx`, `rfc_mx`, `nit_co`, `fecha`, `monto`, `email`, `no_vacio`.
+
+Reglas, a propósito:
+- una clave desconocida **hace fallar la carga** (un typo silencioso es peor);
+- una clave con pinta de secreto (`api_key`, `token`…) **se rechaza**: el archivo va a git;
+- precedencia: petición → receta del tipo → `defaults` → entorno → código.
+
+Las recetas de `vekocr` (`document_types`, `vision_llm.stage`) siguen cargando: `after_light` equivale a `cpu-then-api`.
+
+</details>
+
+## ⚙️ Configuración
+
+Dos archivos, separados a propósito:
+
+| Archivo | Qué configura | ¿Va a git? |
+| --- | --- | --- |
+| [`vlkr.yml`](examples/vlkr.yml) (`VLKR_CONFIG`) | **Infraestructura**: qué backends hay y en qué nivel | Sí, sin claves: solo `api_key_env` |
+| [`recetas.yml`](examples/recetas.yml) (`VLKR_RECIPES_FILE`) | **Comportamiento** por tipo de documento | Sí; rechaza secretos |
+
+<details>
+<summary><b>Backends disponibles</b></summary>
+
+| `kind` | Qué lee | Dónde |
+| --- | --- | --- |
+| `digital` | PDF digital, texto, HTML | En el proceso |
+| `tesseract` | Escaneados y fotos, con cajas y confianza por palabra | En el proceso |
+| `ocr-http` | Cualquier servidor con contrato `POST /ocr` (RapidOCR, PaddleOCR, Surya…) | Donde esté |
+| `openai` | vLLM, llama.cpp, Ollama, LM Studio, OpenRouter, OpenAI | Donde esté |
+| `anthropic` | Claude, con PDF nativo | API |
+| `google-vision` | Google Cloud Vision, con cajas y confianza | API |
+| `pool` | Workers `vlkr worker` conectados | Otra máquina |
+
+</details>
+
+<details>
+<summary><b>Variables del servidor</b> — todo lo delicado viene cerrado</summary>
+
+| Variable | Por defecto | Para qué |
+| --- | --- | --- |
+| `VLKR_LISTEN` | `127.0.0.1:8015` | Fuera de localhost **exige** `VLKR_API_KEYS` |
+| `VLKR_API_KEYS` | vacío | Claves de clientes (`x-api-key` o `Bearer`) |
+| `VLKR_WORKER_TOKENS` | vacío | Claves de workers, distintas de las de clientes |
+| `VLKR_DATA_DIR` | `./vlkr-data` | Trabajos, documentos y correcciones |
+| `VLKR_SOURCE_URL_ALLOWED_HOSTS` | vacío = deshabilitado | Hosts para `source_url` |
+| `VLKR_WEBHOOK_ALLOWED_HOSTS` | vacío = deshabilitado | Hosts para `callback_url` |
+| `VLKR_WEBHOOK_SECRET` | vacío | Firma `x-vlkr-signature: sha256=…` |
+| `VLKR_RETENTION_DAYS` | `0` = no borra | Retención: decisión legal, no técnica |
+| `VLKR_CONCURRENCY` | mitad de los núcleos | Protege al VPS que comparte con n8n |
+| `VLKR_READ_WAIT_SECONDS` | `25` | Espera de `/v1/read` antes del 202 |
+| `VLKR_VISION_MAX_PAGES` | `5` | Tope de páginas en niveles 2 y 3 |
+
+Las `VEKDOCS_*` y `VEKOCR_*` del stack anterior se aceptan de respaldo.
+
+</details>
+
+## 🔌 API
+
+| Método | Ruta | Uso |
+| --- | --- | --- |
+| `POST` | `/v1/read` | Leer con espera acotada (202 si tarda) |
+| `POST` | `/v1/jobs` | Encolar; `callback_url`, `Idempotency-Key` |
+| `GET` | `/v1/jobs/{id}` · `/llm` · `/input` | Resultado, paquete para LLM, original |
+| `GET` | `/v1/events` | Flujo SSE de cambios de estado |
+| `POST` | `/v1/corrections` | Correcciones humanas (`gold: true`) |
+| `GET` | `/v1/corrections/export` | Correcciones como set gold (JSONL) |
+| `GET` | `/v1/schemas` · `/v1/models` · `/v1/pools` | Recetas, backends, workers |
+| `POST` | `/ocr` | Contrato de servidor OCR; `?format=text` para `kon-ingesta` |
+| `GET` | `/health` · `/openapi.json` · `/metrics` | Salud, contrato, Prometheus |
+
+<details>
+<summary><b>Ejemplos en Python, TypeScript y curl</b></summary>
+
+```python
+import httpx
+r = httpx.post("http://localhost:8015/v1/read",
+               params={"document_type": "factura"},
+               headers={"x-api-key": "…"},
+               files={"file": open("factura.pdf", "rb")})
+doc = r.json()
+if doc["status"] == "ok":
+    print(doc["fields"]["total"]["value"])
+```
+
+```ts
+const form = new FormData();
+form.append("file", blob, "factura.pdf");
+form.append("document_type", "factura");
+const doc = await fetch("http://localhost:8015/v1/read", {
+  method: "POST", headers: { "x-api-key": "…" }, body: form,
+}).then((r) => r.json());
+```
+
+```bash
+# cuerpo crudo, opciones en la query
+curl --data-binary @factura.pdf -H "content-type: application/pdf" \
+     "http://localhost:8015/v1/read?document_type=factura&route=cpu-only"
+```
+
+</details>
+
+## 🔁 El ciclo de mejora
+
+```mermaid
+flowchart LR
+    L[leer] --> V[validar] --> C[corregir<br/><i>VLKR Studio</i>] --> M[medir<br/><i>vlkr eval</i>] --> E[reentrenar] --> P{gate de<br/>promoción}
+    P -- mejora --> L
+    P -- empeora --> X[se descarta]
+```
+
+```bash
+curl "http://localhost:8015/v1/corrections/export?gold=true" > eval/gold.jsonl
+vlkr eval run --dataset eval/gold.jsonl --label baseline --out eval/baseline.json
+vlkr eval run --dataset eval/gold.jsonl --label v2 --out eval/v2.json --baseline eval/baseline.json
+```
+
+CER, WER y F1 por campo, y un gate conservador: ante la duda, no promueve. Sale con código 1 si rechaza, así que sirve de paso de CI. Mismo formato que `vekocr.eval`.
+
+## 📊 Números medidos
+
+Release de la versión 0.1 en Windows, un solo proceso:
+
+| Medida | Valor |
+| --- | --- |
+| Tamaño del binario | 10,3 MB |
+| RAM del servidor en reposo | ~17 MB |
+| RAM pico leyendo un PDF digital de 6 páginas | 22 MB |
+| PDF digital de 6 páginas (nivel 0) | 306 ms |
+
+> Lo que **no** está medido todavía: la calidad de lectura de fotos reales de cédulas y facturas. Para eso hace falta un set gold, y es lo siguiente.
+
+## 🗺️ Estado y hoja de ruta
+
+- [x] Cascada, cinco rutas y gate
+- [x] Recetas, saneadores y validadores latinoamericanos (con pruebas)
+- [x] Niveles 0 (PDF digital) y 1 (Tesseract)
+- [x] Backends formato OpenAI, Anthropic, Google Vision y `/ocr`
+- [x] Servidor con cola en disco, webhooks firmados, idempotencia, SSE
+- [x] Workers por pools con plazos y reintentos
+- [x] Correcciones, exportación a set gold y `vlkr eval` con gate
+- [ ] Set gold de fotos reales y medición contra el motor anterior
+- [ ] PP-OCRv6 por ONNX dentro del proceso
+- [ ] Recorte del documento, perspectiva y detector de layout
+- [ ] Almacén Postgres + S3 para varios nodos
+- [ ] Nodo de comunidad de n8n
+- [ ] VLKR Studio y kon de Kitsuden
+
+## 🧩 Estructura
+
+```text
+crates/
+  vlkr-core      el cerebro: tipos, recetas, validadores, gate, cascada
+  vlkr-backends  digital, tesseract, ocr-http, openai, anthropic, google
+  vlkr-eval      CER, WER, F1 por campo, gate de promoción
+  vlkr-server    API, almacén, webhooks, workers por pools
+  vlkr           el binario: serve, worker, run, eval, doctor
+examples/        vlkr.yml, worker-gpu.yml, recetas.yml
+```
+
+```bash
+cargo test --workspace
+```
+
+## Licencia
+
+[MIT](LICENSE).

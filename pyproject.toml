@@ -1,0 +1,35 @@
+# Empaquetado para PyPI: la rueda lleva el binario `vlkr` dentro (como ruff y uv).
+#
+#   pip install maturin
+#   maturin build --release           # rueda para esta plataforma en target/wheels
+#   maturin publish                   # requiere la cuenta de PyPI del dueño
+#
+# Después: `pip install vlkr` o `uvx vlkr run cedula.jpg`.
+
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "vlkr"
+description = "Lectura de documentos en CPU primero: cascada, validadores latinoamericanos y workers con GPU opcionales"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+authors = [{ name = "Victor Antinori Broce" }]
+keywords = ["ocr", "document", "idp", "kyc", "cascade"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Rust",
+    "Topic :: Text Processing",
+    "Topic :: Scientific/Engineering :: Image Recognition",
+]
+
+[project.urls]
+Repository = "https://github.com/vlkr-ocr/vlkr"
+
+[tool.maturin]
+bindings = "bin"
+manifest-path = "crates/vlkr/Cargo.toml"
+strip = true

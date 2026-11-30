@@ -1,0 +1,30 @@
+# Configuración de INFRAESTRUCTURA de vlkr: qué backends hay y en qué nivel.
+#
+#   vlkr serve --config examples/vlkr.yml --recipes examples/recetas.yml
+#
+# Las claves NUNCA van aquí: solo el nombre de la variable de entorno
+# (`api_key_env`). Un campo `api_key` hace fallar la carga.
+
+backends:
+  # Nivel 0: texto que ya trae el archivo (PDF digital, texto, HTML).
+  digital: { kind: digital }
+
+  # Nivel 1: OCR en CPU, dentro del VPS.
+  tesseract: { kind: tesseract }
+
+  # Un servidor OCR con el contrato POST /ocr (RapidOCR, PaddleOCR, Surya…).
+  # rapidocr: { kind: ocr-http, url: "http://localhost:9000/ocr" }
+
+  # Nivel 2: workers `vlkr worker --pool gpu` conectados desde cualquier red.
+  gpu: { kind: pool, pool: gpu, wait_seconds: 30 }
+
+  # Nivel 3: APIs externas. Solo se usan si su variable de entorno existe.
+  claude: { kind: anthropic, api_key_env: VLKR_ANTHROPIC_KEY }
+  google: { kind: google-vision, api_key_env: VLKR_GOOGLE_KEY }
+  # openai: { kind: openai, base_url: "https://api.openai.com/v1", model: gpt-4o, api_key_env: VLKR_OPENAI_KEY }
+
+tiers:
+  "0": [digital]
+  "1": [tesseract]
+  "2": [gpu]
+  "3": [claude, google]   # google es respaldo si claude falla

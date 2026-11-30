@@ -1,0 +1,18 @@
+# Configuración de un worker con GPU.
+#
+#   vlkr worker --config examples/worker-gpu.yml \
+#               --server https://vlkr.midominio.com --pool gpu --token "$VLKR_WORKER_TOKEN"
+#
+# El worker ejecuta sus backends en orden; el siguiente es respaldo del anterior.
+# Aquí, un modelo de visión servido por vLLM en la misma máquina y Tesseract de respaldo.
+
+backends:
+  vision:
+    kind: openai
+    base_url: "http://localhost:8000/v1"   # vllm serve PaddlePaddle/PaddleOCR-VL …
+    model: PaddleOCR-VL-1.6
+  tesseract: { kind: tesseract }
+
+tiers:
+  "2": [vision]
+  "1": [tesseract]

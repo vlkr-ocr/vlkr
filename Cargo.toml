@@ -1,0 +1,56 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/vlkr-core",
+    "crates/vlkr-eval",
+    "crates/vlkr-backends",
+    "crates/vlkr-server",
+    "crates/vlkr",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "MIT"
+repository = "https://github.com/vlkr-ocr/vlkr"
+authors = ["Victor Antinori Broce"]
+
+[workspace.dependencies]
+vlkr-core = { path = "crates/vlkr-core", version = "0.1.0" }
+vlkr-eval = { path = "crates/vlkr-eval", version = "0.1.0" }
+vlkr-backends = { path = "crates/vlkr-backends", version = "0.1.0" }
+vlkr-server = { path = "crates/vlkr-server", version = "0.1.0" }
+
+anyhow = "1"
+async-trait = "0.1"
+axum = { version = "0.7", features = ["multipart", "macros"] }
+base64 = "0.22"
+bytes = "1"
+clap = { version = "4", features = ["derive", "env"] }
+fancy-regex = "0.14"
+futures = "0.3"
+hex = "0.4"
+hmac = "0.12"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tiff", "webp", "bmp", "gif"] }
+pdf-extract = "0.7"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "native-tls", "stream", "charset", "http2"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "1"
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.6", features = ["limit", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+unicode-normalization = "0.1"
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

@@ -1,0 +1,75 @@
+# Recetas: COMPORTAMIENTO por tipo de documento. Va a git; no acepta secretos.
+#
+# Precedencia: petición explícita → receta del tipo → `defaults` → entorno → código.
+# Una clave desconocida hace fallar la carga (un typo silencioso es peor).
+
+defaults:
+  route: cascade
+  min_confidence: 0.80
+  ocr_language: spa
+  min_image_quality: 0.25    # por debajo: `unreadable`, pide otra foto (calibrar con el set gold)
+  vision:
+    max_pages: 3             # tope de páginas a enviar a niveles 2 y 3
+    dpi: 150
+
+types:
+  # ── Cédula de Panamá (foto de celular) ────────────────────────────────────
+  cedula:
+    route: cpu-then-api      # si el OCR en CPU no alcanza, directo a la API
+    country: panama
+    vision: { max_pages: 2 }
+    fields:
+      numero:
+        pattern: '\b((?:\d{1,2}|PE|E|N)(?:AV|PI)?-\d{1,4}-\d{1,6})\b'
+        validator: cedula_pa
+        required: true
+      nombre:
+        labels: ["Nombre", "Nombres"]
+        normalize: mayusculas
+        required: true
+      fecha_nacimiento:
+        labels: ["Fecha de nacimiento", "Nacimiento", "F. Nac"]
+        normalize: fecha
+        validator: fecha
+
+  # ── Factura ───────────────────────────────────────────────────────────────
+  factura:
+    country: panama
+    accounting: true
+    fields:
+      ruc:
+        labels: ["RUC", "R.U.C."]
+        validator: ruc_pa
+        required: true
+      total:
+        labels: ["Total a pagar", "Total"]
+        normalize: monto
+        validator: monto
+        required: true
+      fecha:
+        labels: ["Fecha de emisión", "Fecha"]
+        normalize: fecha
+        validator: fecha
+
+  # ── Comprobante de pago (Yappy, transferencia) ────────────────────────────
+  comprobante:
+    fields:
+      monto:
+        labels: ["Monto", "Total", "Importe"]
+        normalize: monto
+        validator: monto
+        required: true
+      referencia:
+        labels: ["Referencia", "No. de confirmación", "Comprobante"]
+        required: true
+      fecha:
+        labels: ["Fecha"]
+        normalize: fecha
+        validator: fecha
+
+  # ── Estado financiero: tablas, mejor directo a GPU ────────────────────────
+  estado_financiero:
+    route: direct-gpu
+    accounting: true
+    pools: { "2": gpu }
+    vision: { max_pages: 6 }

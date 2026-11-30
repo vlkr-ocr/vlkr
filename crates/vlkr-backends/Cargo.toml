@@ -1,0 +1,26 @@
+[package]
+name = "vlkr-backends"
+description = "Backends de lectura de vlkr: PDF digital, Tesseract, servidores OCR, formato OpenAI, Anthropic y Google"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+vlkr-core.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+image.workspace = true
+pdf-extract.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true

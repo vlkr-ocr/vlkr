@@ -1,0 +1,29 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --locked
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t vlkr .
+      - name: La imagen arranca y responde /health
+        run: |
+          docker run -d --name vlkr -p 8015:8015 -e VLKR_API_KEYS=ci vlkr
+          for i in $(seq 1 30); do curl -fs http://localhost:8015/health && exit 0; sleep 1; done
+          docker logs vlkr; exit 1

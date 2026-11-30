@@ -1,0 +1,7 @@
+/target
+/vlkr-data
+/eval/*.json
+!/eval/README.md
+/dist
+*.pyc
+.env
