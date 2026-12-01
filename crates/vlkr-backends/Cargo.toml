@@ -24,3 +24,12 @@ thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 url.workspace = true
+# PP-OCRv6 en el proceso (Rust + ONNX Runtime). Opcional: el binario ligero no lo trae.
+oar-ocr = { version = "0.9.2", optional = true, default-features = false, features = ["download-binaries", "simd", "auto-download"] }
+
+[features]
+default = []
+# PP-OCRv6 en CPU dentro del proceso (backend `kind: oar`).
+oar = ["dep:oar-ocr"]
+# Lo mismo con el proveedor CUDA de ONNX Runtime (`device: cuda`).
+oar-cuda = ["oar", "oar-ocr/cuda"]

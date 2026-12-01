@@ -17,6 +17,30 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --locked
 
+  # PP-OCRv6 dentro del proceso (oar-ocr + ONNX Runtime). Va aparte: descarga ONNX Runtime.
+  oar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: oar
+      - run: cargo test --workspace --locked --features vlkr/oar
+      - run: cargo build --release --locked -p vlkr --features oar
+      - name: PP-OCRv6 lee una imagen real en CPU
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick fonts-dejavu-core jq
+          convert -size 900x220 xc:white -fill black -font DejaVu-Sans -pointsize 56 \
+            -draw "text 30,90 'Cedula 8-123-456'" -draw "text 30,180 'Panama 2026'" doc.png
+          ./target/release/vlkr doctor | tee doctor.txt
+          grep -q "oar-ocr:   sí" doctor.txt
+          ./target/release/vlkr run --route cpu-only doc.png > out.json || true
+          jq -r '.route.backends_tried | join(",")' out.json
+          jq -r '.text' out.json
+          jq -e '.route.backends_tried | index("oar")' out.json
+          jq -e '.text | test("123")' out.json
+
   studio:
     runs-on: ubuntu-latest
     defaults:
@@ -41,6 +65,7 @@ jobs:
       - name: La imagen arranca y responde /health
         run: |
           docker run -d --name vlkr -p 8015:8015 -e VLKR_API_KEYS=ci vlkr
+          docker exec vlkr vlkr doctor | grep "oar-ocr:   sí"
           for i in $(seq 1 30); do curl -fs http://localhost:8015/health && break; sleep 1; done
           curl -fs http://localhost:8015/health || { docker logs vlkr; exit 1; }
           curl -fs http://localhost:8015/studio/ | grep -q "VLKR Studio" || { echo "Studio no se sirve"; exit 1; }

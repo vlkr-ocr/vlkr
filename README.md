@@ -180,6 +180,93 @@ Si el documento tarda más que `VLKR_READ_WAIT_SECONDS` (25 s), vlkr responde `2
 
 </details>
 
+## 🎚️ Modos: `light` y `heavy`
+
+Sin `--config`, vlkr arma la configuración de un **perfil** (`--profile` o `VLKR_PROFILE`):
+
+| | `light` (por defecto) | `heavy` |
+| --- | --- | --- |
+| **Para** | Un VPS sin GPU, junto a n8n | Una máquina o un pod con GPU |
+| **Nivel 0** | Texto digital: PDF, texto, HTML | Igual |
+| **Nivel 1** | PP-OCRv6 en el proceso → Tesseract de respaldo | PP-OCRv6 en la GPU (`v6-medium`) → Tesseract |
+| **Nivel 2** | — | Uno o varios modelos en GPU, en orden → workers del pool |
+| **Nivel 3** | Las APIs cuya clave existe: Claude, Google, OpenAI | Igual |
+
+```bash
+# light: todo en CPU
+vlkr serve
+
+# heavy con un modelo de visión servido por vLLM en la misma máquina
+VLKR_PROFILE=heavy \
+VLKR_GPU_MODELS="paddleocr-vl=http://localhost:8000/v1#PaddlePaddle/PaddleOCR-VL-1.6" \
+vlkr serve
+
+# heavy con varios: si el primero falla o no responde, lee el siguiente
+VLKR_GPU_MODELS="paddleocr-vl=http://gpu:8000/v1#PaddlePaddle/PaddleOCR-VL-1.6,glm-ocr=http://gpu:8001/v1#zai-org/GLM-OCR"
+```
+
+`vlkr doctor` dice qué perfil quedó y qué falta. [`examples/heavy.yml`](examples/heavy.yml) es el mismo perfil escrito a mano.
+
+<details>
+<summary><b>Variables de los perfiles</b></summary>
+
+| Variable | Por defecto | Para qué |
+| --- | --- | --- |
+| `VLKR_PROFILE` | `light` | `light` o `heavy` (se ignora si hay `VLKR_CONFIG`) |
+| `VLKR_OAR_PRESET` | `v6-small` (`v6-medium` en heavy con CUDA) | `v6-tiny`, `v6-small`, `v6-medium` o `latin` |
+| `VLKR_OAR_DEVICE` | `cuda:0` en heavy con CUDA | GPU de PP-OCRv6 |
+| `OAR_HOME` | `~/.oar` (`/data/oar` en Docker) | Dónde se guardan los modelos de PP-OCRv6 |
+| `VLKR_GPU_MODELS` | vacío | `nombre=URL#modelo`, separados por comas, en orden |
+| `VLKR_GPU_API_KEY` | vacío | Clave de esos servidores, si la piden |
+| `VLKR_GPU_POOL` | `gpu` | Pool de workers del nivel 2 |
+| `VLKR_SPECIALIZED_POOLS` | vacío | Pools que solo usan las recetas que los nombran |
+| `VLKR_GPU_POOL_WAIT` | `30` | Segundos de espera a que un worker tome la tarea |
+| `VLKR_ANTHROPIC_KEY`, `VLKR_GOOGLE_KEY`, `VLKR_OPENAI_KEY` | vacío | Encienden el nivel 3; `VLKR_ANTHROPIC_MODEL`, `VLKR_OPENAI_MODEL`, `VLKR_OPENAI_BASE_URL` los ajustan |
+
+</details>
+
+<details>
+<summary><b>Qué trae cada binario</b></summary>
+
+| Compilación | Lee con | Nota |
+| --- | --- | --- |
+| `cargo install vlkr` | Texto digital + Tesseract | El más pequeño (10,3 MB) |
+| `cargo install vlkr --features oar` | + PP-OCRv6 en CPU | ONNX Runtime dentro del binario |
+| `cargo install vlkr --features oar-cuda` | + PP-OCRv6 en GPU NVIDIA | Para workers del modo heavy |
+| Imagen Docker | `oar` por defecto | `--build-arg VLKR_FEATURES=` la deja solo con Tesseract |
+
+Los modelos de PP-OCRv6 no van dentro del binario: se descargan la primera vez a `OAR_HOME`, con su SHA-256 comprobado. Un binario sin `oar` acepta la misma configuración: la cascada salta ese backend y lee con Tesseract.
+
+</details>
+
+### 🧪 Modelos especializados
+
+`vekocr`, el motor anterior en Python, tenía varios modelos pesados, cada uno bueno en algo. Ninguno existe en Rust. Entran a vlkr sin código nuevo de dos formas:
+
+- **En el nivel 2:** como servidor con el contrato `POST /ocr` (`kind: ocr-http`) o en formato OpenAI (`kind: openai`).
+- **Solo para un tipo de documento:** en un pool especializado. Los workers sirven el modelo y la receta del tipo lo nombra.
+
+```yaml
+# recetas.yml: las cédulas van al pool "identidad" en el nivel 2
+types:
+  cedula:
+    pools: { "2": identidad }
+# servidor: VLKR_PROFILE=heavy VLKR_SPECIALIZED_POOLS=identidad
+# worker:   vlkr worker --pool identidad --config easyocr.yml   (un backend ocr-http)
+```
+
+| Modelo (en vekocr) | En qué era bueno | Cómo entra en vlkr |
+| --- | --- | --- |
+| **EasyOCR** (CRAFT) | Fotos de celular de cédulas: perspectiva y orientación mezcladas | `ocr-http` en un pool especializado (`identidad`) |
+| **Surya** | Orden de lectura y layout en páginas complejas | `ocr-http` en el nivel 2 o en un pool |
+| **docTR** | Geometría por palabra en escaneados difíciles | `ocr-http` en el nivel 2 o en un pool |
+| **Docling + Granite-Docling-258M** | Tablas de estados de cuenta, fórmulas, estructura para RAG | Granite-Docling servido por vLLM en `VLKR_GPU_MODELS` |
+| **PaddleOCR** (PP-OCRv5 server) | OCR general pesado | Sustituido por PP-OCRv6 en el proceso (`oar`) |
+| **img2table / pdfplumber** | Tablas en imágenes y en PDF digital | Pendiente: estructura de tablas con SLANet de `oar-ocr` |
+| **LLM de visión** | Último recurso | Nivel 3: `claude`, `google`, `openai` |
+
+Además, `oar-ocr` trae modelos especializados en Rust que todavía no están conectados: **PP-DocLayout** (layout), **SLANet** (estructura de tablas), **UVDoc** (enderezar fotos de documentos), clasificadores de orientación, detección de **sellos** y **PP-FormulaNet** (fórmulas). Son los candidatos naturales para el recorte de fotos y las tablas, sin salir de CPU. Los formatos de Office (`.docx`, `.pptx`, `.xlsx`) que Docling leía tampoco están en vlkr.
+
 ## 🖥️ Workers con GPU
 
 El modelo de Prefect: el servidor tiene colas, los workers **se conectan ellos** y piden trabajo.
@@ -266,6 +353,7 @@ Dos archivos, separados a propósito:
 | `kind` | Qué lee | Dónde |
 | --- | --- | --- |
 | `digital` | PDF digital, texto, HTML | En el proceso |
+| `oar` | PP-OCRv6 (ONNX Runtime): escaneados y fotos, con caja y confianza por línea. Feature `oar` | En el proceso |
 | `tesseract` | Escaneados y fotos, con cajas y confianza por palabra | En el proceso |
 | `ocr-http` | Cualquier servidor con contrato `POST /ocr` (RapidOCR, PaddleOCR, Surya…) | Donde esté |
 | `openai` | vLLM, llama.cpp, Ollama, LM Studio, OpenRouter, OpenAI | Donde esté |
@@ -403,8 +491,10 @@ Release de la versión 0.1 en Windows, un solo proceso:
 - [x] Workers por pools con plazos y reintentos
 - [x] Correcciones, exportación a set gold y `vlkr eval` con gate
 - [ ] Set gold de fotos reales y medición contra el motor anterior
-- [ ] PP-OCRv6 por ONNX dentro del proceso
-- [ ] Recorte del documento, perspectiva y detector de layout
+- [x] PP-OCRv6 dentro del proceso (`oar-ocr`, feature `oar`)
+- [x] Perfiles `light` (CPU) y `heavy` (uno o varios modelos en GPU) y pools especializados
+- [ ] Recorte, perspectiva, layout y tablas (UVDoc, PP-DocLayout, SLANet de `oar-ocr`)
+- [ ] Medir PP-OCRv6 contra Tesseract con el set gold, en español
 - [ ] Almacén Postgres + S3 para varios nodos
 - [ ] Nodo de comunidad de n8n
 - [x] VLKR Studio (revisión, recetas, entrenamiento, analítica)

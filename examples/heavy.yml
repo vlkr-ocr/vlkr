@@ -1,0 +1,45 @@
+# Perfil HEAVY escrito a mano: lo mismo que `VLKR_PROFILE=heavy`, para quien prefiera un archivo.
+#
+#   vlkr serve --config examples/heavy.yml --recipes examples/recetas.yml
+#
+# Niveles 0, 1 y 3 iguales que en light. El nivel 2 tiene uno o varios modelos en GPU, que se
+# prueban en orden (el siguiente es respaldo del anterior), y después los workers del pool.
+# Las claves NUNCA van aquí: solo el nombre de la variable de entorno (`api_key_env`).
+
+backends:
+  digital: { kind: digital }
+
+  # Nivel 1. Con un binario `--features oar-cuda`, PP-OCRv6 corre en la GPU.
+  oar: { kind: oar, preset: v6-medium, device: "cuda:0" }
+  tesseract: { kind: tesseract }
+
+  # Nivel 2: modelos de visión servidos en formato OpenAI en la propia red (vLLM, llama.cpp).
+  #   vllm serve PaddlePaddle/PaddleOCR-VL-1.6 --port 8000
+  #   vllm serve zai-org/GLM-OCR --port 8001
+  paddleocr-vl:
+    kind: openai
+    base_url: "http://localhost:8000/v1"
+    model: PaddlePaddle/PaddleOCR-VL-1.6
+    external: false          # el documento no sale de la red
+  glm-ocr:
+    kind: openai
+    base_url: "http://localhost:8001/v1"
+    model: zai-org/GLM-OCR
+    external: false
+
+  # Workers `vlkr worker --pool gpu` conectados desde cualquier red.
+  gpu-pool: { kind: pool, pool: gpu, wait_seconds: 30 }
+
+  # Un pool ESPECIALIZADO: no está en ningún nivel; lo usa solo la receta que lo nombra
+  # (`pools: {"2": identidad}`). Sus workers sirven, p. ej., EasyOCR por el contrato /ocr.
+  pool-identidad: { kind: pool, pool: identidad, wait_seconds: 30 }
+
+  # Nivel 3: APIs externas. Solo se usan si su variable de entorno existe.
+  claude: { kind: anthropic, api_key_env: VLKR_ANTHROPIC_KEY }
+  google: { kind: google-vision, api_key_env: VLKR_GOOGLE_KEY }
+
+tiers:
+  "0": [digital]
+  "1": [oar, tesseract]
+  "2": [paddleocr-vl, glm-ocr, gpu-pool]
+  "3": [claude, google]

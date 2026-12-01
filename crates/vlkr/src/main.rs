@@ -16,7 +16,7 @@ use std::time::Duration;
 use anyhow::Context;
 use clap::{Args, Parser, Subcommand};
 use sha2::Digest;
-use vlkr_backends::InfraConfig;
+use vlkr_backends::{InfraConfig, Perfil};
 use vlkr_core::cascade::{Cascade, Document, Overrides};
 use vlkr_core::recipe::{RecipeBook, Route};
 use vlkr_eval::{metrics, Normalization, PromotionCriteria};
@@ -25,9 +25,14 @@ use vlkr_eval::{metrics, Normalization, PromotionCriteria};
 #[command(name = "vlkr", version, about = "Lectura de documentos en CPU primero, con cascada y workers opcionales")]
 struct Cli {
     /// Configuración de infraestructura (backends y niveles). Por defecto
-    /// `VLKR_CONFIG`; sin ella: PDF digital + Tesseract.
+    /// `VLKR_CONFIG`; sin ella, la del perfil (`--profile`).
     #[arg(long, global = true, env = "VLKR_CONFIG")]
     config: Option<PathBuf>,
+    /// Perfil cuando no hay `--config`: `light` (todo en CPU: texto digital, PP-OCRv6 si el
+    /// binario lo trae, Tesseract y las APIs con clave) o `heavy` (lo mismo más un nivel 2 en
+    /// GPU: `VLKR_GPU_MODELS` y los workers de `VLKR_GPU_POOL`).
+    #[arg(long, global = true, env = "VLKR_PROFILE", default_value = "light")]
+    profile: String,
     /// Recetas de comportamiento por tipo de documento.
     #[arg(long, global = true, env = "VLKR_RECIPES_FILE")]
     recipes: Option<PathBuf>,
@@ -155,10 +160,14 @@ impl Criterios {
     }
 }
 
+fn perfil(cli: &Cli) -> anyhow::Result<Perfil> {
+    Perfil::desde(&cli.profile).with_context(|| format!("perfil {:?}: usa light o heavy", cli.profile))
+}
+
 fn infra(cli: &Cli) -> anyhow::Result<InfraConfig> {
     match &cli.config {
         Some(p) => InfraConfig::cargar(p).with_context(|| format!("configuración {}", p.display())),
-        None => Ok(InfraConfig::por_defecto()),
+        None => InfraConfig::perfil(perfil(cli)?).with_context(|| format!("perfil {}", cli.profile)),
     }
 }
 
@@ -366,6 +375,18 @@ async fn doctor(cli: &Cli) -> anyhow::Result<()> {
     println!("vlkr {}", env!("CARGO_PKG_VERSION"));
     println!("tesseract: {}", probar(std::env::var("VLKR_TESSERACT").unwrap_or_else(|_| "tesseract".into()), "--version").await);
     println!("pdftoppm:  {}", probar(vlkr_backends::raster::binario(), "-v").await);
+    println!(
+        "oar-ocr:   {}",
+        match (vlkr_backends::oar::DISPONIBLE, cfg!(feature = "oar-cuda")) {
+            (true, true) => "sí (PP-OCRv6, CPU y CUDA)",
+            (true, false) => "sí (PP-OCRv6 en CPU)",
+            _ => "no (compila con --features oar)",
+        }
+    );
+    match &cli.config {
+        Some(p) => println!("configuración: {}", p.display()),
+        None => println!("perfil: {}", perfil(cli)?.nombre()),
+    }
     let cfg = infra(cli)?;
     let r = recetas(cli)?;
     println!("\nniveles:");
@@ -379,6 +400,8 @@ async fn doctor(cli: &Cli) -> anyhow::Result<()> {
                 std::env::var(api_key_env).is_err().then(|| format!("falta {api_key_env}"))
             }
             vlkr_backends::BackendSpec::Openai { api_key_env: Some(e), .. } => std::env::var(e).is_err().then(|| format!("falta {e}")),
+            vlkr_backends::BackendSpec::Oar { .. } => (!vlkr_backends::oar::DISPONIBLE)
+                .then(|| "este binario no trae oar-ocr: la cascada lo salta (compila con --features oar)".to_string()),
             _ => None,
         };
         if let Some(f) = falta {

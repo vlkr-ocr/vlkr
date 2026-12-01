@@ -9,7 +9,9 @@ backends:
   # Nivel 0: texto que ya trae el archivo (PDF digital, texto, HTML).
   digital: { kind: digital }
 
-  # Nivel 1: OCR en CPU, dentro del VPS.
+  # Nivel 1: OCR en CPU, dentro del VPS. PP-OCRv6 necesita un binario con `--features oar`
+  # (la imagen Docker lo trae); sin ella, la cascada lo salta y lee Tesseract.
+  oar: { kind: oar, preset: v6-small }     # v6-tiny, v6-small, v6-medium o latin
   tesseract: { kind: tesseract }
 
   # Un servidor OCR con el contrato POST /ocr (RapidOCR, PaddleOCR, Surya…).
@@ -25,6 +27,6 @@ backends:
 
 tiers:
   "0": [digital]
-  "1": [tesseract]
+  "1": [oar, tesseract]     # tesseract es respaldo de PP-OCRv6
   "2": [gpu]
   "3": [claude, google]   # google es respaldo si claude falla

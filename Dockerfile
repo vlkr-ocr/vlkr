@@ -1,14 +1,19 @@
-# vlkr: binario + VLKR Studio + Tesseract (español e inglés) + Poppler. Sin Python.
+# vlkr: binario + VLKR Studio + PP-OCRv6 (oar-ocr) + Tesseract (español e inglés) + Poppler. Sin Python.
 #
 #   docker build -t ghcr.io/vlkr-ocr/vlkr .
-#   docker run -p 8015:8015 -e VLKR_API_KEYS=… ghcr.io/vlkr-ocr/vlkr
+#   docker run -p 8015:8015 -e VLKR_API_KEYS=… ghcr.io/vlkr-ocr/vlkr                  # perfil light
+#   docker run … -e VLKR_PROFILE=heavy -e VLKR_GPU_MODELS=… ghcr.io/vlkr-ocr/vlkr     # perfil heavy
+#
+# VLKR_FEATURES elige qué trae el binario: "oar" (por defecto), "" (solo Tesseract, el más
+# pequeño) u "oar-cuda" (worker con GPU NVIDIA; necesita una imagen base con CUDA).
 
 FROM rust:1-slim-bookworm AS build
+ARG VLKR_FEATURES=oar
 RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libssl-dev && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY Cargo.toml Cargo.lock* ./
 COPY crates ./crates
-RUN cargo build --release --locked -p vlkr || cargo build --release -p vlkr
+RUN cargo build --release --locked -p vlkr --features "$VLKR_FEATURES"
 
 FROM node:22-bookworm-slim AS studio
 WORKDIR /studio
@@ -30,6 +35,8 @@ USER vlkr
 ENV VLKR_LISTEN=0.0.0.0:8015 \
     VLKR_DATA_DIR=/data \
     VLKR_STUDIO_DIR=/usr/share/vlkr/studio \
+    VLKR_PROFILE=light \
+    OAR_HOME=/data/oar \
     VLKR_LOG_JSON=true
 VOLUME /data
 EXPOSE 8015
