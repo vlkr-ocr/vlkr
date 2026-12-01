@@ -9,7 +9,8 @@
 
 FROM rust:1-slim-bookworm AS build
 ARG VLKR_FEATURES=oar
-RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libssl-dev && rm -rf /var/lib/apt/lists/*
+# g++ trae libstdc++, que pide ONNX Runtime (feature `oar`) al enlazar.
+RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libssl-dev g++ && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY Cargo.toml Cargo.lock* ./
 COPY crates ./crates
@@ -24,7 +25,7 @@ RUN npm run build
 
 FROM debian:bookworm-slim
 RUN apt-get update \
- && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-spa tesseract-ocr-eng poppler-utils ca-certificates libssl3 \
+ && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-spa tesseract-ocr-eng poppler-utils ca-certificates libssl3 libstdc++6 \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10001 --home /data vlkr \
  && mkdir -p /data && chown vlkr /data
