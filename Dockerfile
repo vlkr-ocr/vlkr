@@ -7,9 +7,11 @@
 # VLKR_FEATURES elige qué trae el binario: "oar" (por defecto), "" (solo Tesseract, el más
 # pequeño) u "oar-cuda" (worker con GPU NVIDIA; necesita una imagen base con CUDA).
 
-FROM rust:1-slim-bookworm AS build
+# trixie, no bookworm: el ONNX Runtime que descarga `ort` (feature `oar`) está compilado
+# contra glibc 2.38+ y GCC 13+; bookworm trae glibc 2.36 y GCC 12 y no enlaza.
+FROM rust:1-slim-trixie AS build
 ARG VLKR_FEATURES=oar
-# g++ trae libstdc++, que pide ONNX Runtime (feature `oar`) al enlazar.
+# g++ trae libstdc++, que pide ONNX Runtime al enlazar.
 RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libssl-dev g++ && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY Cargo.toml Cargo.lock* ./
@@ -23,9 +25,9 @@ RUN npm ci --ignore-scripts
 COPY studio ./
 RUN npm run build
 
-FROM debian:bookworm-slim
+FROM debian:trixie-slim
 RUN apt-get update \
- && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-spa tesseract-ocr-eng poppler-utils ca-certificates libssl3 libstdc++6 \
+ && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-spa tesseract-ocr-eng poppler-utils ca-certificates libssl3t64 libstdc++6 \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10001 --home /data vlkr \
  && mkdir -p /data && chown vlkr /data
