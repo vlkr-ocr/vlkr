@@ -44,7 +44,7 @@ foto de WhatsApp ──▶ vlkr ──▶ { "status": "ok", "fields": { "numero"
 ## 🚀 Empezar en 1 minuto
 
 ```bash
-docker build -t vlkr .                               # trae Tesseract (es/en) y Poppler
+docker build -t vlkr .                               # trae PP-OCRv6, Tesseract (es/en) y Poppler
 docker run -p 8015:8015 vlkr
 ```
 
@@ -68,7 +68,7 @@ curl -F file=@cedula.jpg -F document_type=cedula http://localhost:8015/v1/read
   },
   "text": "REPÚBLICA DE PANAMÁ ...",
   "needs_review": false,
-  "route": { "route": "cpu-then-api", "tiers_tried": [1], "backends_tried": ["tesseract"], "backend": "tesseract", "tier": 1, "escalated": false },
+  "route": { "route": "cpu-then-api", "tiers_tried": [1], "backends_tried": ["oar"], "backend": "oar", "tier": 1, "escalated": false },
   "cost": { "external_calls": 0, "left_server": false, "pages": 1 },
   "timing_ms": 840
 }
@@ -76,18 +76,32 @@ curl -F file=@cedula.jpg -F document_type=cedula http://localhost:8015/v1/read
 
 - `status` es lo primero que mira un bot: `ok` sigue, `review` pide confirmación, `unreadable` pide otra foto.
 - `fields` es lo que consume una app; `text` y `markdown` son para un LLM.
-- `route` y `cost` dicen por dónde pasó el documento y si salió de tu servidor.
+- `route` y `cost` dicen por dónde pasó el documento y si salió de tu servidor. Aquí lo leyó PP-OCRv6 (`oar`) en el nivel 1, sin escalar: no salió del servidor.
 
 </details>
 
 <details>
 <summary><b>Otras formas de instalarlo</b></summary>
 
+**Binario ya compilado.** Cada versión publica en [Releases](https://github.com/vlkr-ocr/vlkr/releases) un archivo por plataforma, con PP-OCRv6 dentro y VLKR Studio en `studio/`, junto al binario. Trae también su `.sha256`:
+
+| Plataforma | Archivo |
+| --- | --- |
+| Linux x86_64 | `vlkr-<versión>-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux ARM64 | `vlkr-<versión>-aarch64-unknown-linux-gnu.tar.gz` |
+| macOS Apple Silicon | `vlkr-<versión>-aarch64-apple-darwin.tar.gz` |
+| Windows x86_64 | `vlkr-<versión>-x86_64-pc-windows-msvc.zip` |
+
+En Linux, el binario necesita glibc 2.38 o más nueva (Ubuntu 24.04, Debian 13), porque ONNX Runtime la pide.
+
+**Desde el código.** Necesita Rust 1.89, o 1.95 con `--features oar`, que es lo que exige `oar-ocr`:
+
 ```bash
-cargo install --git https://github.com/vlkr-ocr/vlkr vlkr   # hoy, desde el repo
+cargo install --git https://github.com/vlkr-ocr/vlkr vlkr                  # texto digital + Tesseract
+cargo install --git https://github.com/vlkr-ocr/vlkr vlkr --features oar   # + PP-OCRv6
 ```
 
-Con la primera versión publicada:
+Más adelante, crates.io y PyPI. Todavía no están publicados; necesitan las cuentas del dueño:
 
 ```bash
 cargo install vlkr        # crates.io
@@ -95,7 +109,7 @@ pip install vlkr          # el mismo binario, empaquetado para PyPI (como ruff y
 uvx vlkr run factura.pdf  # sin instalar nada
 ```
 
-Fuera de Docker, los niveles 0 y 1 con escaneados necesitan `tesseract` (con `spa`) y `pdftoppm` (Poppler). `vlkr doctor` te dice qué falta.
+Fuera de Docker, los PDF escaneados necesitan `pdftoppm` (Poppler). Tesseract (con `spa`) es el respaldo de PP-OCRv6, y el lector de nivel 1 en un binario sin `oar`. `vlkr doctor` te dice qué falta.
 
 </details>
 
@@ -234,6 +248,7 @@ VLKR_GPU_MODELS="paddleocr-vl=http://gpu:8000/v1#PaddlePaddle/PaddleOCR-VL-1.6,g
 | `cargo install vlkr --features oar` | + PP-OCRv6 en CPU | ONNX Runtime dentro del binario |
 | `cargo install vlkr --features oar-cuda` | + PP-OCRv6 en GPU NVIDIA | Para workers del modo heavy |
 | Imagen Docker | `oar` por defecto | `--build-arg VLKR_FEATURES=` la deja solo con Tesseract |
+| Archivo de [Releases](https://github.com/vlkr-ocr/vlkr/releases) | `oar` | Con VLKR Studio en `studio/`, junto al binario |
 
 Los modelos de PP-OCRv6 no van dentro del binario: se descargan la primera vez a `OAR_HOME`, con su SHA-256 comprobado. Un binario sin `oar` acepta la misma configuración: la cascada salta ese backend y lee con Tesseract.
 
@@ -434,7 +449,7 @@ curl --data-binary @factura.pdf -H "content-type: application/pdf" \
 
 ## 🖍️ VLKR Studio
 
-La revisión humana y el entrenamiento, servidos por el propio `vlkr` en **`/studio`** (la imagen Docker ya lo trae):
+La revisión humana y el entrenamiento, servidos por el propio `vlkr` en **`/studio`**. La imagen Docker y los archivos de Releases ya lo traen: sin `VLKR_STUDIO_DIR`, vlkr busca la carpeta `studio/` junto al binario.
 
 | Página | Qué haces |
 | --- | --- |
@@ -446,7 +461,7 @@ La revisión humana y el entrenamiento, servidos por el propio `vlkr` en **`/stu
 
 ```bash
 cd studio && npm ci && npm run build
-VLKR_STUDIO_DIR=studio/build vlkr serve      # → http://127.0.0.1:8015/studio/
+VLKR_STUDIO_DIR=studio/build vlkr serve      # desde el código → http://127.0.0.1:8015/studio/
 ```
 
 Dentro de Kitsuden, el kon [`kon-vlkr`](https://github.com/Kitsuden/kitsuden-kons) lo sirve en `/api/vlkr/studio` con la sesión y los permisos de Kitsuden. Detalles en [`studio/README.md`](studio/README.md).

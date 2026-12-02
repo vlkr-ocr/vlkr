@@ -11,7 +11,7 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.89"  # con la feature `oar`, 1.95 (lo exige oar-ocr); CI comprueba ambas
 license = "MIT"
 repository = "https://github.com/vlkr-ocr/vlkr"
 authors = ["Victor Antinori Broce"]

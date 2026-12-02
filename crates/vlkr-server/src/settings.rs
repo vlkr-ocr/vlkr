@@ -74,7 +74,7 @@ impl Settings {
             retention_days: numero(&["VLKR_RETENTION_DAYS", "VEKDOCS_RETENTION_DAYS"], 0),
             concurrency: numero(&["VLKR_CONCURRENCY"], (cpus / 2).max(1)),
             task_lease_secs: numero(&["VLKR_TASK_LEASE_SECONDS"], 300),
-            studio_dir: var(&["VLKR_STUDIO_DIR"]).map(PathBuf::from),
+            studio_dir: var(&["VLKR_STUDIO_DIR"]).map(PathBuf::from).or_else(studio_junto_al_binario),
         }
     }
 
@@ -142,4 +142,11 @@ mod tests {
         assert!(host_permitido("https://x.com", &BTreeSet::new()).is_err());
         assert!(iguales("abc", "abc") && !iguales("abc", "abd") && !iguales("a", "ab"));
     }
+}
+
+/// Sin `VLKR_STUDIO_DIR`, Studio se sirve desde la carpeta `studio/` junto al binario, si
+/// existe con su `index.html`: así viene en los archivos de cada versión publicada.
+fn studio_junto_al_binario() -> Option<PathBuf> {
+    let dir = std::env::current_exe().ok()?.parent()?.join("studio");
+    dir.join("index.html").is_file().then_some(dir)
 }

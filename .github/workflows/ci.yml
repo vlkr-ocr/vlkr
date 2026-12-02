@@ -17,6 +17,26 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --locked
 
+  # La versión mínima de Rust que promete Cargo.toml (`rust-version`): 1.89 sin features,
+  # 1.95 con `oar` (la exige oar-ocr). Si una dependencia la sube, este job lo dice.
+  msrv:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { toolchain: "1.89", features: "" }
+          - { toolchain: "1.95", features: "vlkr/oar" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: msrv-${{ matrix.toolchain }}
+      - run: cargo check --workspace --locked --features "${{ matrix.features }}"
+
   # PP-OCRv6 dentro del proceso (oar-ocr + ONNX Runtime). Va aparte: descarga ONNX Runtime.
   oar:
     runs-on: ubuntu-latest
