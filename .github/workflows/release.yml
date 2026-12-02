@@ -52,18 +52,18 @@ jobs:
           # glibc 2.39: ONNX Runtime pide 2.38+, así que compilar en 24.04 no deja fuera a nadie más.
           - { target: x86_64-unknown-linux-gnu, os: ubuntu-24.04 }
           - { target: aarch64-unknown-linux-gnu, os: ubuntu-24.04-arm }
-          - { target: aarch64-apple-darwin, os: macos-14 }
+          - { target: aarch64-apple-darwin, os: macos-latest }
           - { target: x86_64-pc-windows-msvc, os: windows-latest }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
           key: release-${{ matrix.target }}
-      - run: cargo build --release --locked -p vlkr --features oar --target ${{ matrix.target }}
+      # Cada runner compila para su propia plataforma: sin `--target`. Con `--target`, el build
+      # script de ort-sys en Windows copia DirectML.dll a una carpeta que aún no existe y falla.
+      - run: cargo build --release --locked -p vlkr --features oar
       - uses: actions/download-artifact@v4
         with:
           name: studio
@@ -80,7 +80,9 @@ jobs:
           name="vlkr-${version}-${{ matrix.target }}"
           exe=vlkr; [[ "${{ matrix.target }}" == *windows* ]] && exe=vlkr.exe
           mkdir -p "$name"
-          cp "target/${{ matrix.target }}/release/$exe" README.md LICENSE "$name/"
+          cp "target/release/$exe" README.md LICENSE "$name/"
+          # En Windows, ONNX Runtime trae DirectML y lo enlaza como DLL: va junto al binario.
+          if [[ "${{ matrix.target }}" == *windows* ]]; then cp target/release/*.dll "$name/"; fi
           cp -r dist/studio "$name/studio"
           echo "NAME=$name" >> "$GITHUB_ENV"
           echo "EXE=$exe" >> "$GITHUB_ENV"
