@@ -61,8 +61,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: release-${{ matrix.target }}
-      # Cada runner compila para su propia plataforma: sin `--target`. Con `--target`, el build
-      # script de ort-sys en Windows copia DirectML.dll a una carpeta que aún no existe y falla.
+      # En Windows, ONNX Runtime trae DirectML como DLL y el build script de ort-sys (rc.13) la
+      # copia a `<OUT_DIR>/../../..` y a sus `examples/` y `deps/`. Con la disposición nueva de
+      # Cargo (`build/<paquete>/<hash>/out`) eso cae en `target/release/build`, cuyas subcarpetas
+      # no existen, y el `unwrap()` revienta. Crearlas antes basta.
+      - name: Carpetas que espera ort-sys (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: mkdir -p target/release/build/examples target/release/build/deps
+      # Cada runner compila para su propia plataforma: sin `--target`.
       - run: cargo build --release --locked -p vlkr --features oar
       - uses: actions/download-artifact@v4
         with:
@@ -82,7 +89,11 @@ jobs:
           mkdir -p "$name"
           cp "target/release/$exe" README.md LICENSE "$name/"
           # En Windows, ONNX Runtime trae DirectML y lo enlaza como DLL: va junto al binario.
-          if [[ "${{ matrix.target }}" == *windows* ]]; then cp target/release/*.dll "$name/"; fi
+          if [[ "${{ matrix.target }}" == *windows* ]]; then
+            find target/release -maxdepth 2 -iname '*.dll' -exec cp -n {} "$name/" \;
+            ls "$name"
+            ls "$name"/*.dll > /dev/null   # sin la DLL, el binario no arranca en casa del usuario
+          fi
           cp -r dist/studio "$name/studio"
           echo "NAME=$name" >> "$GITHUB_ENV"
           echo "EXE=$exe" >> "$GITHUB_ENV"
