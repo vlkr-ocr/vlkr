@@ -65,7 +65,13 @@ pub async fn servir(settings: Settings, infra: InfraConfig, recetas: RecipeBook)
     app.iniciar_ciclos();
     let router = api::router(app);
     let escucha = tokio::net::TcpListener::bind(&settings.listen).await?;
-    tracing::info!("vlkr escuchando en http://{}", escucha.local_addr()?);
+    let dir = escucha.local_addr()?;
+    tracing::info!("vlkr escuchando en http://{dir}");
+    if settings.studio_dir.is_some() {
+        // 0.0.0.0 no se abre en un navegador: se muestra la dirección local.
+        let abrir = if dir.ip().is_unspecified() { format!("127.0.0.1:{}", dir.port()) } else { dir.to_string() };
+        tracing::info!("VLKR Studio: http://{abrir}/studio/");
+    }
     axum::serve(escucha, router)
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;

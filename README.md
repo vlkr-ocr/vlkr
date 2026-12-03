@@ -43,16 +43,43 @@ foto de WhatsApp ──▶ vlkr ──▶ { "status": "ok", "fields": { "numero"
 
 ## 🚀 Empezar en 1 minuto
 
-```bash
-docker build -t vlkr .                               # trae PP-OCRv6, Tesseract (es/en) y Poppler
-docker run -p 8015:8015 vlkr
+**1. Instalar.** Una línea, sin administrador. Baja la versión para tu sistema, comprueba su firma SHA-256 y deja listos PP-OCRv6 y VLKR Studio:
+
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/vlkr-ocr/vlkr/main/install.ps1 | iex
 ```
 
-> La imagen `ghcr.io/vlkr-ocr/vlkr` se publica con la primera versión etiquetada.
+```bash
+# Linux y macOS (Apple Silicon)
+curl -fsSL https://raw.githubusercontent.com/vlkr-ocr/vlkr/main/install.sh | sh
+```
+
+**2. Arrancar y abrir Studio.** En tu máquina no pide clave:
 
 ```bash
-curl -F file=@cedula.jpg -F document_type=cedula http://localhost:8015/v1/read
+vlkr serve        # → http://127.0.0.1:8015/studio/
 ```
+
+**3. Leer un documento**, desde Studio (Documentos → subir) o desde la terminal:
+
+```bash
+vlkr run cedula.jpg --type cedula
+curl -F file=@cedula.jpg -F document_type=cedula http://127.0.0.1:8015/v1/read
+```
+
+<details>
+<summary><b>Con Docker</b></summary>
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/vlkr-ocr/vlkr/main/compose.yml
+echo "VLKR_API_KEYS=$(openssl rand -hex 16)" > .env
+docker compose up -d      # → http://localhost:8015/studio/ (pega la clave de .env en el panel técnico)
+```
+
+Trae PP-OCRv6, Tesseract (es/en) y Poppler. Los modelos y los documentos quedan en el volumen `vlkr-data`. Para construir la imagen tú mismo: `docker build -t vlkr .`
+
+</details>
 
 <details>
 <summary><b>Ver la respuesta completa</b></summary>
@@ -372,7 +399,7 @@ Dos archivos, separados a propósito:
 | Archivo | Qué configura | ¿Va a git? |
 | --- | --- | --- |
 | [`vlkr.yml`](examples/vlkr.yml) (`VLKR_CONFIG`) | **Infraestructura**: qué backends hay y en qué nivel | Sí, sin claves: solo `api_key_env` |
-| [`recetas.yml`](examples/recetas.yml) (`VLKR_RECIPES_FILE`) | **Comportamiento** por tipo de documento | Sí; rechaza secretos |
+| [`recetas.yml`](examples/recetas.yml) (`VLKR_RECIPES_FILE`) | **Comportamiento** por tipo de documento. Sin archivo, vlkr usa estas mismas (cédula, factura, comprobante, estado financiero); uno propio las reemplaza enteras | Sí; rechaza secretos |
 
 <details>
 <summary><b>Backends disponibles</b></summary>

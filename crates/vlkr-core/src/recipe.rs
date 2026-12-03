@@ -18,6 +18,10 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// Copia de `examples/recetas.yml` dentro del crate (para que `cargo publish` la lleve); una
+/// prueba comprueba que las dos son iguales.
+const RECETAS_POR_DEFECTO: &str = include_str!("recetas.yml");
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -331,8 +335,15 @@ impl RecipeBook {
             .filter(|s| !s.trim().is_empty());
         match ruta {
             Some(r) => RecipeBook::cargar(Path::new(&r)),
-            None => Ok(RecipeBook::default()),
+            None => Ok(RecipeBook::por_defecto()),
         }
+    }
+
+    /// Las recetas que trae el binario: cédula, factura, comprobante y estado financiero, las
+    /// mismas de `examples/recetas.yml`. Así `document_type=cedula` funciona sin configurar
+    /// nada; un archivo en `VLKR_RECIPES_FILE` (o `--recipes`) las reemplaza enteras.
+    pub fn por_defecto() -> RecipeBook {
+        RecipeBook::parsear(RECETAS_POR_DEFECTO, true).expect("las recetas incluidas son válidas (lo prueba CI)")
     }
 
     pub fn parsear(contenido: &str, yaml: bool) -> Result<RecipeBook, RecipeError> {
@@ -579,5 +590,23 @@ document_types:
         assert_eq!(l.para(Some("kyc_form")).ruta(), Route::CpuThenApi);
         assert_eq!(l.para(None).ruta(), Route::Cascade);
         assert_eq!(l.para(Some("kyc_form")).vision.unwrap().max_pages, Some(3));
+    }
+
+    #[test]
+    fn las_recetas_incluidas_son_las_de_ejemplo_y_cargan() {
+        let ejemplo = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/recetas.yml")).unwrap();
+        assert_eq!(
+            ejemplo.replace("
+", "
+"),
+            RECETAS_POR_DEFECTO.replace("
+", "
+"),
+            "copia examples/recetas.yml a crates/vlkr-core/src/recetas.yml"
+        );
+        let r = RecipeBook::por_defecto();
+        for tipo in ["cedula", "factura", "comprobante", "estado_financiero"] {
+            assert!(r.tipos().iter().any(|t| t == tipo), "{tipo}");
+        }
     }
 }

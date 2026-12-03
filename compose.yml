@@ -1,0 +1,26 @@
+# vlkr con Docker, en una línea:
+#
+#   echo "VLKR_API_KEYS=$(openssl rand -hex 16)" > .env && docker compose up -d
+#
+# Studio queda en http://localhost:8015/studio/ (pega la clave de .env en su panel técnico).
+# Los modelos de PP-OCRv6 y los documentos viven en el volumen `vlkr-data`: sobreviven a
+# reinicios y a actualizaciones (`docker compose pull && docker compose up -d`).
+services:
+  vlkr:
+    image: ghcr.io/vlkr-ocr/vlkr:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8015:8015"   # solo esta máquina; quita 127.0.0.1: para abrirlo a la red
+    environment:
+      # Dentro del contenedor escucha en 0.0.0.0, así que vlkr exige claves.
+      VLKR_API_KEYS: ${VLKR_API_KEYS:?Define VLKR_API_KEYS en .env (mira el comentario de arriba)}
+      VLKR_PROFILE: ${VLKR_PROFILE:-light}
+      # Nivel 3 (opcional): solo se usan si tienen valor.
+      VLKR_ANTHROPIC_KEY: ${VLKR_ANTHROPIC_KEY:-}
+      VLKR_GOOGLE_KEY: ${VLKR_GOOGLE_KEY:-}
+      VLKR_OPENAI_KEY: ${VLKR_OPENAI_KEY:-}
+    volumes:
+      - vlkr-data:/data
+
+volumes:
+  vlkr-data:

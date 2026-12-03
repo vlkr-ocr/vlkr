@@ -208,7 +208,10 @@ impl InfraConfig {
     /// La configuración de un perfil, leída del entorno. `light` es [`InfraConfig::por_defecto`]
     /// con PP-OCRv6 delante de Tesseract (si el binario lo trae) y las APIs con clave en el 3.
     pub fn perfil(perfil: Perfil) -> Result<InfraConfig, ConfigError> {
-        InfraConfig::perfil_con(perfil, oar::DISPONIBLE, cfg!(feature = "oar-cuda"), |n| std::env::var(n).ok())
+        // Una variable vacía (p. ej. `VLKR_ANTHROPIC_KEY=` en un compose) cuenta como ausente.
+        InfraConfig::perfil_con(perfil, oar::DISPONIBLE, cfg!(feature = "oar-cuda"), |n| {
+            std::env::var(n).ok().filter(|v| !v.trim().is_empty())
+        })
     }
 
     /// [`InfraConfig::perfil`] sin tocar el entorno ni las features (para las pruebas).

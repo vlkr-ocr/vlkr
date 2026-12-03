@@ -127,6 +127,35 @@ jobs:
           if command -v sha256sum > /dev/null; then sha256sum "$archivo" > "$archivo.sha256"; else shasum -a 256 "$archivo" > "$archivo.sha256"; fi
           cat "$archivo.sha256"
           ls -l "$archivo"
+          echo "ARCHIVO=$archivo" >> "$GITHUB_ENV"
+      # El instalador de una línea, con el archivo recién hecho (VLKR_ARCHIVE: sin red ni Release).
+      - name: El instalador funciona (Linux y macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          VLKR_ARCHIVE="$PWD/$ARCHIVO" VLKR_INSTALL_DIR="$RUNNER_TEMP/vlkr" VLKR_BIN_DIR="$RUNNER_TEMP/bin" sh install.sh
+          "$RUNNER_TEMP/bin/vlkr" --version
+          test -f "$RUNNER_TEMP/vlkr/studio/index.html"
+          ("$RUNNER_TEMP/bin/vlkr" run --route cpu-only dist/prueba/doc.png || true) > inst.json
+          jq -e '.text | test("123")' inst.json
+      # Windows PowerShell 5.1, como lo corre `irm … | iex` en un Windows recién instalado.
+      - name: El instalador funciona (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        env:
+          VLKR_LOG: error
+        run: |
+          $env:VLKR_ARCHIVE = Join-Path $PWD $env:ARCHIVO
+          $env:VLKR_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'vlkr'
+          Get-Content install.ps1 -Raw -Encoding UTF8 | Invoke-Expression
+          $exe = Join-Path $env:VLKR_INSTALL_DIR 'vlkr.exe'
+          & $exe --version
+          if (-not (Test-Path (Join-Path $env:VLKR_INSTALL_DIR 'studio\index.html'))) { throw 'falta studio' }
+          if (-not (Test-Path (Join-Path $env:VLKR_INSTALL_DIR 'DirectML.dll'))) { throw 'falta DirectML.dll' }
+          $r = (& $exe run --route cpu-only dist/prueba/doc.png | Out-String) | ConvertFrom-Json
+          if ($r.text -notmatch '123') { throw "no leyó: $($r.text)" }
+          Write-Host "leído: $($r.text)"
       - uses: actions/upload-artifact@v4
         with:
           name: bin-${{ matrix.target }}
