@@ -196,6 +196,12 @@ impl Backend for Oar {
         ))
     }
 
+    /// Descarga (la primera vez, a `OAR_HOME`) y carga los modelos de PP-OCRv6.
+    #[cfg(feature = "oar")]
+    async fn warm_up(&self) -> Result<bool, BackendError> {
+        self.motor().await.map(|_| true)
+    }
+
     #[cfg(feature = "oar")]
     async fn read(&self, req: &ReadRequest) -> Result<BackendOutput, BackendError> {
         use vlkr_core::types::Word;

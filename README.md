@@ -92,7 +92,13 @@ curl -F file=@cedula.jpg -F document_type=cedula http://localhost:8015/v1/read
 | macOS Apple Silicon | `vlkr-<versión>-aarch64-apple-darwin.tar.gz` |
 | Windows x86_64 | `vlkr-<versión>-x86_64-pc-windows-msvc.zip` |
 
-En Linux, el binario necesita glibc 2.38 o más nueva (Ubuntu 24.04, Debian 13), porque ONNX Runtime la pide.
+En Linux, el binario necesita glibc 2.38 o más nueva (Ubuntu 24.04, Debian 13), porque ONNX Runtime la pide. En Windows, `DirectML.dll` va junto a `vlkr.exe` y debe quedarse ahí.
+
+La primera vez, PP-OCRv6 baja sus modelos (unos 30 MB). Para hacerlo antes de la primera lectura:
+
+```bash
+vlkr doctor --prepare
+```
 
 **Desde el código.** Necesita Rust 1.89, o 1.95 con `--features oar`, que es lo que exige `oar-ocr`:
 
@@ -250,7 +256,13 @@ VLKR_GPU_MODELS="paddleocr-vl=http://gpu:8000/v1#PaddlePaddle/PaddleOCR-VL-1.6,g
 | Imagen Docker | `oar` por defecto | `--build-arg VLKR_FEATURES=` la deja solo con Tesseract |
 | Archivo de [Releases](https://github.com/vlkr-ocr/vlkr/releases) | `oar` | Con VLKR Studio en `studio/`, junto al binario |
 
-Los modelos de PP-OCRv6 no van dentro del binario: se descargan la primera vez a `OAR_HOME`, con su SHA-256 comprobado. Un binario sin `oar` acepta la misma configuración: la cascada salta ese backend y lee con Tesseract.
+Los modelos de PP-OCRv6 no van dentro del binario. La primera vez se descargan de ModelScope a `OAR_HOME`, unos 30 MB con su SHA-256 comprobado, y según la conexión tardan de segundos a un minuto. Para que esa espera no la pague una lectura:
+
+- **`vlkr serve`** los carga en segundo plano al arrancar. Si llega una lectura antes, espera a esa misma carga; no empieza otra.
+- **`vlkr doctor --prepare`** los descarga y carga ahora, y dice cuánto tardó. Sirve al instalar, en un script de despliegue o al construir una imagen.
+- **En Docker**, quedan en el volumen `/data` y no se vuelven a bajar al reiniciar.
+
+Un binario sin `oar` acepta la misma configuración: la cascada salta ese backend y lee con Tesseract.
 
 </details>
 
@@ -394,6 +406,8 @@ Dos archivos, separados a propósito:
 | `VLKR_CONCURRENCY` | mitad de los núcleos | Protege al VPS que comparte con n8n |
 | `VLKR_READ_WAIT_SECONDS` | `25` | Espera de `/v1/read` antes del 202 |
 | `VLKR_VISION_MAX_PAGES` | `5` | Tope de páginas en niveles 2 y 3 |
+| `VLKR_LOG` | `info,ort=warn` | Qué se registra (sintaxis de `EnvFilter`); ONNX Runtime solo avisa |
+| `VLKR_LOG_JSON` | `false` | Registros en JSON, para producción (`true` en Docker) |
 
 Las `VEKDOCS_*` y `VEKOCR_*` del stack anterior se aceptan de respaldo.
 

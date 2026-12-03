@@ -55,6 +55,8 @@ jobs:
             -draw "text 30,90 'Cedula 8-123-456'" -draw "text 30,180 'Panama 2026'" doc.png
           ./target/release/vlkr doctor | tee doctor.txt
           grep -q "oar-ocr:   sí" doctor.txt
+          ./target/release/vlkr doctor --prepare | tee prepare.txt
+          grep -q "oar: listo" prepare.txt
           ./target/release/vlkr run --route cpu-only doc.png > out.json || true
           jq -r '.route.backends_tried | join(",")' out.json
           jq -r '.text' out.json

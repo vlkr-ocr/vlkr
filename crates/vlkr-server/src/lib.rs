@@ -57,6 +57,10 @@ pub async fn servir(settings: Settings, infra: InfraConfig, recetas: RecipeBook)
             );
         }
     }
+    // Los modelos se cargan (y la primera vez se descargan) en segundo plano, sin retrasar el
+    // arranque: una lectura que llegue antes espera a esa misma carga, no empieza otra.
+    let preparar = cascada.clone();
+    tokio::spawn(async move { preparar.preparar().await });
     let app = App::new(settings.clone(), cascada, hub).await?;
     app.iniciar_ciclos();
     let router = api::router(app);

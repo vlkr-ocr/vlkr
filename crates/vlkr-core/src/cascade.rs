@@ -98,6 +98,23 @@ impl Cascade {
         &self.cfg
     }
 
+    /// Prepara los backends de los niveles (p. ej. descarga y carga PP-OCRv6) para que la
+    /// primera lectura no pague esa espera. Un fallo solo se registra: la lectura lo reintenta.
+    pub async fn preparar(&self) {
+        let mut vistos = std::collections::BTreeSet::new();
+        for b in self.cfg.tiers.values().flatten() {
+            if !vistos.insert(b.name().to_string()) {
+                continue;
+            }
+            let t = std::time::Instant::now();
+            match b.warm_up().await {
+                Ok(true) => tracing::info!(backend = b.name(), ms = t.elapsed().as_millis() as u64, "backend preparado"),
+                Ok(false) => {}
+                Err(e) => tracing::warn!(backend = b.name(), error = %e, "no se pudo preparar; la primera lectura lo reintentará"),
+            }
+        }
+    }
+
     fn backends_de(&self, nivel: u8, receta: &DocumentRecipe) -> Vec<SharedBackend> {
         let mut v = Vec::new();
         if let Some(pool) = receta
@@ -402,11 +419,12 @@ mod tests {
         externo: bool,
         falla: bool,
         llamadas: AtomicU32,
+        preparadas: AtomicU32,
     }
 
     impl Falso {
         fn nuevo(nombre: &'static str, texto: &'static str, conf: f32) -> Arc<Falso> {
-            Arc::new(Falso { nombre, texto, conf, fiable: true, externo: false, falla: false, llamadas: AtomicU32::new(0) })
+            Arc::new(Falso { nombre, texto, conf, fiable: true, externo: false, falla: false, llamadas: AtomicU32::new(0), preparadas: AtomicU32::new(0) })
         }
     }
 
@@ -425,6 +443,13 @@ mod tests {
                 external: self.externo,
                 fields: false,
             }
+        }
+        async fn warm_up(&self) -> Result<bool, BackendError> {
+            self.preparadas.fetch_add(1, Ordering::SeqCst);
+            if self.falla {
+                return Err(BackendError::Configuracion("sin modelos".into()));
+            }
+            Ok(true)
         }
         async fn read(&self, _r: &ReadRequest) -> Result<BackendOutput, BackendError> {
             self.llamadas.fetch_add(1, Ordering::SeqCst);
@@ -469,6 +494,21 @@ types:
             )
             .unwrap(),
         )
+    }
+
+    #[tokio::test]
+    async fn preparar_carga_cada_backend_una_vez_y_un_fallo_no_para_a_los_demas() {
+        let cpu = Falso::nuevo("cpu", "", 0.9);
+        let caido = Arc::new(Falso { falla: true, ..Arc::try_unwrap(Falso::nuevo("roto", "", 0.0)).ok().unwrap() });
+        let gpu = Falso::nuevo("gpu", "", 0.9);
+        let mut cfg = CascadeConfig::default();
+        cfg.tiers.insert(1, vec![cpu.clone(), caido.clone()]);
+        cfg.tiers.insert(2, vec![gpu.clone(), cpu.clone()]);
+        Cascade::new(cfg, recetas()).preparar().await;
+        assert_eq!(cpu.preparadas.load(Ordering::SeqCst), 1, "en dos niveles, se prepara una vez");
+        assert_eq!(caido.preparadas.load(Ordering::SeqCst), 1);
+        assert_eq!(gpu.preparadas.load(Ordering::SeqCst), 1, "el fallo de otro no lo salta");
+        assert_eq!(cpu.llamadas.load(Ordering::SeqCst), 0, "preparar no lee");
     }
 
     #[tokio::test]

@@ -117,6 +117,11 @@ pub trait Backend: Send + Sync {
     fn name(&self) -> &str;
     fn capabilities(&self) -> Capabilities;
     async fn read(&self, req: &ReadRequest) -> Result<BackendOutput, BackendError>;
+    /// Cargar por adelantado lo que la primera lectura tendría que cargar (modelos, sesiones),
+    /// para que no la pague un usuario. Devuelve `true` si preparó algo. Por defecto, nada.
+    async fn warm_up(&self) -> Result<bool, BackendError> {
+        Ok(false)
+    }
 }
 
 pub type SharedBackend = Arc<dyn Backend>;

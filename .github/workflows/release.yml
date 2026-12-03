@@ -108,6 +108,8 @@ jobs:
           "$NAME/$EXE" doctor > doctor.txt || true
           cat doctor.txt
           grep -q "oar-ocr:   sí" doctor.txt
+          "$NAME/$EXE" doctor --prepare | tee prepare.txt
+          grep -q "oar: listo" prepare.txt
           "$NAME/$EXE" run --route cpu-only dist/prueba/doc.png > out.json || true
           jq -r '.route.backends_tried | join(",")' out.json
           jq -r '.text' out.json

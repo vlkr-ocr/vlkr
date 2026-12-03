@@ -57,7 +57,12 @@ enum Cmd {
         cmd: EvalCmd,
     },
     /// Comprobar qué backends funcionan en esta máquina.
-    Doctor,
+    Doctor {
+        /// Además, descargar y cargar los modelos (PP-OCRv6) ahora, para que la primera
+        /// lectura no espere. Útil al instalar o al construir una imagen.
+        #[arg(long)]
+        prepare: bool,
+    },
 }
 
 #[derive(Args)]
@@ -200,7 +205,8 @@ fn documento(ruta: &Path, tipo: Option<String>) -> anyhow::Result<Document> {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    let filtro = tracing_subscriber::EnvFilter::try_from_env("VLKR_LOG").unwrap_or_else(|_| "info".into());
+    // ONNX Runtime (`ort`) registra en INFO cada reserva de memoria: por defecto, solo sus avisos.
+    let filtro = tracing_subscriber::EnvFilter::try_from_env("VLKR_LOG").unwrap_or_else(|_| "info,ort=warn".into());
     if cli.log_json {
         tracing_subscriber::fmt().json().with_env_filter(filtro).with_writer(std::io::stderr).init();
     } else {
@@ -273,7 +279,7 @@ async fn main() -> anyhow::Result<()> {
             });
         }
         Cmd::Eval { cmd } => eval(&cli, cmd).await,
-        Cmd::Doctor => doctor(&cli).await,
+        Cmd::Doctor { prepare } => doctor(&cli, *prepare).await,
     }
 }
 
@@ -362,7 +368,7 @@ async fn eval(cli: &Cli, cmd: &EvalCmd) -> anyhow::Result<()> {
     }
 }
 
-async fn doctor(cli: &Cli) -> anyhow::Result<()> {
+async fn doctor(cli: &Cli, prepare: bool) -> anyhow::Result<()> {
     let probar = |bin: String, arg: &'static str| async move {
         match tokio::process::Command::new(&bin).arg(arg).output().await {
             Ok(o) => {
@@ -406,6 +412,35 @@ async fn doctor(cli: &Cli) -> anyhow::Result<()> {
         };
         if let Some(f) = falta {
             println!("  aviso: {n}: {f}");
+        }
+    }
+    if prepare {
+        println!("
+preparando modelos:");
+        let (mut fallos, mut listos) = (0, 0);
+        let mut vistos = std::collections::BTreeSet::new();
+        for b in cfg.construir(&BTreeMap::new())?.values().flatten() {
+            if !vistos.insert(b.name().to_string()) {
+                continue;
+            }
+            let t = std::time::Instant::now();
+            match b.warm_up().await {
+                Ok(true) => {
+                    listos += 1;
+                    println!("  {}: listo ({:.1} s)", b.name(), t.elapsed().as_secs_f32());
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    fallos += 1;
+                    println!("  {}: ERROR: {e}", b.name());
+                }
+            }
+        }
+        if listos + fallos == 0 {
+            println!("  nada que preparar: ningún backend de esta configuración carga modelos");
+        }
+        if fallos > 0 {
+            anyhow::bail!("{fallos} backend(s) no se pudieron preparar");
         }
     }
     Ok(())
