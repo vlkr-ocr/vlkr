@@ -65,6 +65,24 @@ pub struct App {
 
 pub type Shared = Arc<App>;
 
+/// Qué le pasó al trabajo, para el campo `event` del webhook.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Aviso {
+    /// Terminó de leerse.
+    Done,
+    /// Una persona lo corrigió.
+    Corrected,
+}
+
+impl Aviso {
+    pub fn nombre(self) -> &'static str {
+        match self {
+            Aviso::Done => "done",
+            Aviso::Corrected => "corrected",
+        }
+    }
+}
+
 pub fn sha256_hex(b: &[u8]) -> String {
     hex::encode(Sha256::digest(b))
 }
@@ -95,6 +113,7 @@ impl App {
             "job_id": job.id,
             "state": job.state,
             "status": job.result.as_ref().map(|r| r.status),
+            "reviewed": job.review.is_some(),
             "at": job.updated_at,
         }));
     }
@@ -160,27 +179,39 @@ impl App {
             tracing::error!(job = %id, "no se pudo guardar el resultado: {e}");
             m.fallidos.fetch_add(1, Ordering::Relaxed);
         }
-        self.evento(&job);
+        self.avisar(&job, Aviso::Done);
+    }
+
+    /// Avisa que un trabajo cambió: evento SSE y, si lo pidió, webhook.
+    pub fn avisar(self: &Arc<Self>, job: &Job, aviso: Aviso) {
+        self.evento(job);
         if let Some(url) = job.callback_url.clone() {
             let app = self.clone();
-            tokio::spawn(async move { app.webhook(&url, &job).await });
+            let job = job.clone();
+            tokio::spawn(async move { app.webhook(&url, &job, aviso).await });
         }
     }
 
     /// Avisa por webhook, firmado con HMAC-SHA256 si hay secreto. 3 intentos.
-    async fn webhook(&self, url: &str, job: &Job) {
+    async fn webhook(&self, url: &str, job: &Job, aviso: Aviso) {
         if host_permitido(url, &self.settings.webhook_hosts).is_err() {
             return; // se validó al encolar; si la lista cambió, no se envía
         }
         let cuerpo = json!({
+            "event": aviso.nombre(),
             "job_id": job.id,
             "state": job.state,
             "status": job.result.as_ref().map(|r| r.status),
             "needs_review": job.result.as_ref().map(|r| r.needs_review),
+            "reviewed": job.review.is_some(),
+            "document_type": job.document_type,
+            "metadata": job.metadata,
             "result_url": format!("/v1/jobs/{}", job.id),
         });
         let datos = serde_json::to_vec(&cuerpo).unwrap_or_default();
-        let firma = self.settings.webhook_secret.as_ref().map(|s| {
+        // El secreto del trabajo, si quien lo envió dio uno; si no, el del servidor.
+        let secreto = job.callback_secret.as_ref().or(self.settings.webhook_secret.as_ref());
+        let firma = secreto.map(|s| {
             let mut mac = Hmac::<Sha256>::new_from_slice(s.as_bytes()).expect("HMAC acepta cualquier clave");
             mac.update(&datos);
             format!("sha256={}", hex::encode(mac.finalize().into_bytes()))
@@ -245,7 +276,8 @@ impl App {
                 app.hub.revisar_plazos().await;
             }
         });
-        if self.settings.retention_days > 0 {
+        // Siempre: un trabajo puede traer su propio plazo para el original (`input_retention_days`).
+        {
             let app = self.clone();
             tokio::spawn(async move {
                 let mut t = tokio::time::interval(Duration::from_secs(3600));
@@ -254,6 +286,10 @@ impl App {
                     let n = app.store.purgar(app.settings.retention_days).await;
                     if n > 0 {
                         tracing::info!(borrados = n, "retención aplicada");
+                    }
+                    let n = app.store.purgar_entradas(app.settings.input_retention_days).await;
+                    if n > 0 {
+                        tracing::info!(originales = n, "retención de originales aplicada");
                     }
                 }
             });

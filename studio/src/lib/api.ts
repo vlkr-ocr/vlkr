@@ -145,6 +145,8 @@ export interface JobSummary {
   needs_review: boolean | null;
   backend: string | null;
   error: string | null;
+  /** Alguien lo corrigió (servidores que no lo informan: ausente). */
+  reviewed?: boolean;
 }
 
 export interface FieldValue {
@@ -187,8 +189,22 @@ export interface ReadResult {
   source: { filename?: string; mime: string; size_bytes: number; sha256: string };
 }
 
+/** Las correcciones humanas acumuladas sobre un trabajo. */
+export interface JobReview {
+  fields: Record<string, string>;
+  text?: string;
+  reviewer?: string;
+  gold: boolean;
+  at: number;
+  corrections: number;
+}
+
 export interface JobDetail extends JobSummary {
   result: ReadResult | null;
+  /** Correcciones acumuladas (null si nadie lo corrigió). */
+  review?: JobReview | null;
+  /** Lo leído con las correcciones encima. */
+  fields_final?: Record<string, string>;
 }
 
 export interface CorrectionStats {

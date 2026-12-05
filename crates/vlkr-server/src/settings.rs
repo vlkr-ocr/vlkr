@@ -26,6 +26,9 @@ pub struct Settings {
     pub read_wait_secs: u64,
     /// Días que se guardan documentos y resultados. 0 = no se borra nada.
     pub retention_days: u64,
+    /// Días que se guarda el documento original de un trabajo terminado. El trabajo y su resultado
+    /// siguen. 0 = no se borra.
+    pub input_retention_days: u64,
     /// Lecturas simultáneas: protege a un VPS pequeño compartido con n8n.
     pub concurrency: usize,
     /// Segundos que un worker tiene una tarea antes de que vuelva a la cola.
@@ -72,6 +75,7 @@ impl Settings {
             max_file_bytes: numero::<usize>(&["VLKR_MAX_FILE_MB"], 25) * 1024 * 1024,
             read_wait_secs: numero(&["VLKR_READ_WAIT_SECONDS"], 25),
             retention_days: numero(&["VLKR_RETENTION_DAYS", "VEKDOCS_RETENTION_DAYS"], 0),
+            input_retention_days: numero(&["VLKR_INPUT_RETENTION_DAYS"], 0),
             concurrency: numero(&["VLKR_CONCURRENCY"], (cpus / 2).max(1)),
             task_lease_secs: numero(&["VLKR_TASK_LEASE_SECONDS"], 300),
             studio_dir: var(&["VLKR_STUDIO_DIR"]).map(PathBuf::from).or_else(studio_junto_al_binario),
@@ -91,6 +95,7 @@ impl Settings {
             max_file_bytes: 10 * 1024 * 1024,
             read_wait_secs: 10,
             retention_days: 0,
+            input_retention_days: 0,
             concurrency: 2,
             task_lease_secs: 60,
             studio_dir: None,

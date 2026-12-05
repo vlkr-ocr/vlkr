@@ -14,7 +14,9 @@ pub fn documento() -> Value {
             "min_confidence": {"type": "number"},
             "language": {"type": "string", "example": "spa+eng"},
             "max_pages": {"type": "integer"},
-            "callback_url": {"type": "string", "description": "Webhook al terminar (hosts en VLKR_WEBHOOK_ALLOWED_HOSTS)."}
+            "callback_url": {"type": "string", "description": "Webhook al terminar y al corregir (hosts en VLKR_WEBHOOK_ALLOWED_HOSTS). Cuerpo: event (done|corrected), job_id, state, status, needs_review, reviewed, document_type, metadata, result_url; firma x-vlkr-signature con el secreto del trabajo (cabecera de la petición `x-vlkr-callback-secret`, 16-256 caracteres) o, sin él, con VLKR_WEBHOOK_SECRET."},
+            "input_retention_days": {"type": "integer", "minimum": 1, "maximum": 3650, "description": "Días que se guarda el original una vez terminado el trabajo; el trabajo y su resultado siguen. Pisa VLKR_INPUT_RETENTION_DAYS."},
+            "metadata": {"type": "string", "description": "Objeto JSON plano (máx. 16 claves, 2 KB; valores texto ≤256, número, booleano o null) que vlkr guarda y devuelve en el trabajo y en el webhook sin leerlo."}
         }
     });
     let resultado = json!({"$ref": "#/components/schemas/ReadResult"});
@@ -66,11 +68,22 @@ pub fn documento() -> Value {
                 "post": {"summary": "Encolar un documento", "requestBody": {"content": {"multipart/form-data": {"schema": formulario}}}, "responses": {"202": {"description": "Encolado"}}},
                 "get": {"summary": "Listar trabajos recientes", "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer"}}], "responses": {"200": {"description": "Lista"}}}
             },
-            "/v1/jobs/{id}": {"get": {"summary": "Estado y resultado de un trabajo", "responses": {"200": {"description": "Trabajo"}, "404": {"description": "No existe"}}}},
+            "/v1/jobs/{id}": {"get": {"summary": "Estado y resultado de un trabajo", "description": "Incluye `review` (las correcciones humanas acumuladas), `fields_final` (los campos leídos con las correcciones encima), `metadata` e `input_deleted_at` (cuándo se borró el original por retención, o null).", "responses": {"200": {"description": "Trabajo"}, "404": {"description": "No existe"}}}},
             "/v1/jobs/{id}/llm": {"get": {"summary": "Paquete listo para un LLM", "responses": {"200": {"description": "Paquete"}, "409": {"description": "Aún no termina"}}}},
-            "/v1/jobs/{id}/input": {"get": {"summary": "Documento original", "responses": {"200": {"description": "Bytes"}}}},
+            "/v1/jobs/{id}/input": {"get": {"summary": "Documento original", "responses": {"200": {"description": "Bytes"}, "410": {"description": "Borrado por retención (input_retention_days del trabajo o VLKR_INPUT_RETENTION_DAYS); el trabajo y su resultado siguen"}}}},
             "/v1/events": {"get": {"summary": "Flujo SSE de cambios de estado", "responses": {"200": {"description": "text/event-stream"}}}},
-            "/v1/corrections": {"post": {"summary": "Guardar correcciones humanas", "responses": {"200": {"description": "Guardado"}}}},
+            "/v1/corrections": {"post": {
+                "summary": "Guardar correcciones humanas",
+                "description": "Se suman al trabajo (cada una pisa los campos que trae) y al registro de entrenamiento. Avisa por el webhook del trabajo con event=corrected.",
+                "requestBody": {"content": {"application/json": {"schema": {"type": "object", "required": ["job_id"], "properties": {
+                    "job_id": {"type": "string"},
+                    "fields": {"type": "object", "additionalProperties": {"type": "string"}},
+                    "text": {"type": "string"},
+                    "reviewer": {"type": "string"},
+                    "gold": {"type": "boolean"}
+                }}}}},
+                "responses": {"200": {"description": "Guardado; devuelve fields_final"}}
+            }},
             "/v1/corrections/export": {"get": {"summary": "Correcciones como set gold (JSONL)", "parameters": [{"name": "gold", "in": "query", "schema": {"type": "boolean"}}], "responses": {"200": {"description": "application/x-ndjson"}}}},
             "/v1/corrections/stats": {"get": {"summary": "Cuántas correcciones hay, por campo, y si alcanzan para entrenar", "responses": {"200": {"description": "Estadísticas"}}}},
             "/v1/training/trigger": {"post": {"summary": "Lanzar VLKR_TRAINING_COMMAND con el dataset de correcciones", "responses": {"202": {"description": "Entrenamiento en curso"}, "409": {"description": "Sin comando o sin datos"}}}},
