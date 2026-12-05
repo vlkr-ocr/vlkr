@@ -223,6 +223,23 @@ sequenceDiagram
 
 Si el documento tarda más que `VLKR_READ_WAIT_SECONDS` (25 s), vlkr responde `202` con `job_id` y sigue en segundo plano: consulta `GET /v1/jobs/{id}` o usa `callback_url` para que te avise.
 
+<details>
+<summary><b>Webhooks, correcciones y <code>metadata</code></b></summary>
+
+Con `callback_url` (su host en `VLKR_WEBHOOK_ALLOWED_HOSTS`), vlkr avisa dos veces en la vida de un documento: al terminar de leerlo (`"event": "done"`) y cada vez que una persona lo corrige en Studio o por `POST /v1/corrections` (`"event": "corrected"`). Con `VLKR_WEBHOOK_SECRET`, cada aviso lleva `x-vlkr-signature: sha256=<HMAC del cuerpo>`.
+
+```json
+{"event": "corrected", "job_id": "…", "state": "done", "status": "review", "needs_review": true,
+ "reviewed": true, "document_type": "cedula", "metadata": {"source": "koe", "conversation_id": "c-1"},
+ "result_url": "/v1/jobs/…"}
+```
+
+El aviso no trae los campos: se leen en `GET /v1/jobs/{id}`, que da `result` (lo leído, sin tocar), `review` (las correcciones acumuladas: cada una pisa los campos que trae) y **`fields_final`**, lo leído con las correcciones encima. Es lo que debe usar quien guarda los datos.
+
+`metadata` es un objeto JSON plano y pequeño (16 claves, 2 KB) que vlkr guarda con el trabajo y devuelve en el resultado y en cada aviso, sin leerlo: de dónde vino el documento, a qué registro va.
+
+</details>
+
 > Las URL de adjuntos de WhatsApp Cloud API piden el token de Meta, y vlkr no lo tiene (ni debe). Por eso n8n descarga el archivo y lo envía como `file`. `source_url` sirve para enlaces sin credenciales.
 
 </details>
@@ -428,8 +445,9 @@ Dos archivos, separados a propósito:
 | `VLKR_DATA_DIR` | `./vlkr-data` | Trabajos, documentos y correcciones |
 | `VLKR_SOURCE_URL_ALLOWED_HOSTS` | vacío = deshabilitado | Hosts para `source_url` |
 | `VLKR_WEBHOOK_ALLOWED_HOSTS` | vacío = deshabilitado | Hosts para `callback_url` |
-| `VLKR_WEBHOOK_SECRET` | vacío | Firma `x-vlkr-signature: sha256=…` |
-| `VLKR_RETENTION_DAYS` | `0` = no borra | Retención: decisión legal, no técnica |
+| `VLKR_WEBHOOK_SECRET` | vacío | Firma `x-vlkr-signature: sha256=…`. Un trabajo puede traer su propio secreto en la cabecera `x-vlkr-callback-secret` (Kitsuden lo genera solo) |
+| `VLKR_RETENTION_DAYS` | `0` = no borra | Retención: decisión legal, no técnica. Borra el trabajo entero |
+| `VLKR_INPUT_RETENTION_DAYS` | `0` = no borra | Borra solo el documento original de un trabajo terminado, N días después de su última actividad; el resultado y las correcciones siguen y `GET /v1/jobs/{id}/input` responde 410. Un trabajo puede traer su propio plazo (`input_retention_days`): Kitsuden lo manda, así que con Kitsuden no hace falta |
 | `VLKR_CONCURRENCY` | mitad de los núcleos | Protege al VPS que comparte con n8n |
 | `VLKR_READ_WAIT_SECONDS` | `25` | Espera de `/v1/read` antes del 202 |
 | `VLKR_VISION_MAX_PAGES` | `5` | Tope de páginas en niveles 2 y 3 |
@@ -445,10 +463,10 @@ Las `VEKDOCS_*` y `VEKOCR_*` del stack anterior se aceptan de respaldo.
 | Método | Ruta | Uso |
 | --- | --- | --- |
 | `POST` | `/v1/read` | Leer con espera acotada (202 si tarda) |
-| `POST` | `/v1/jobs` | Encolar; `callback_url`, `Idempotency-Key` |
-| `GET` | `/v1/jobs/{id}` · `/llm` · `/input` | Resultado, paquete para LLM, original |
+| `POST` | `/v1/jobs` | Encolar; `callback_url`, `metadata`, `Idempotency-Key` |
+| `GET` | `/v1/jobs/{id}` · `/llm` · `/input` | Resultado (con `review` y `fields_final`), paquete para LLM, original |
 | `GET` | `/v1/events` | Flujo SSE de cambios de estado |
-| `POST` | `/v1/corrections` | Correcciones humanas (`gold: true`) |
+| `POST` | `/v1/corrections` | Correcciones humanas (`gold: true`); quedan en el trabajo y avisan por webhook |
 | `GET` | `/v1/corrections/export` | Correcciones como set gold (JSONL) |
 | `GET` | `/v1/corrections/stats` | Correcciones por campo y si alcanzan para entrenar |
 | `POST` | `/v1/training/trigger` · `GET /v1/training/jobs` | Lanzar `VLKR_TRAINING_COMMAND` e historial |

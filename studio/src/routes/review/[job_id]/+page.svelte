@@ -91,8 +91,10 @@
       loading = true;
       try {
         job = await getJob(job_id);
-        textValue = job.result?.text ?? '';
-        edits = Object.fromEntries(Object.entries(job.result?.fields ?? {}).map(([k, v]) => [k, v.value]));
+        // Si ya lo corrigieron, se abre con lo corregido; "cambiado" sigue comparando con lo leído.
+        textValue = job.review?.text ?? job.result?.text ?? '';
+        edits = job.fields_final
+          ?? Object.fromEntries(Object.entries(job.result?.fields ?? {}).map(([k, v]) => [k, v.value]));
         if (job.document_type) {
           getSchemas()
             .then(s => { schema = s.types.find(t => t.document_type === job?.document_type) ?? null; })

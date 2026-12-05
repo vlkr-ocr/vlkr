@@ -10,7 +10,7 @@
 //! no deja un JSON a medias. Para varios nodos, el modo `postgres` del diseño
 //! queda pendiente.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -56,6 +56,58 @@ pub struct Job {
     pub result: Option<ReadResult>,
     #[serde(default)]
     pub error: Option<String>,
+    /// La revisión humana: las correcciones acumuladas sobre el resultado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<Revision>,
+    /// Datos libres de quien envió el documento (de dónde vino, a qué registro va). vlkr no los
+    /// interpreta: los guarda y los devuelve en el trabajo y en el webhook.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<serde_json::Map<String, serde_json::Value>>,
+    /// Cuándo se borró el documento original por `VLKR_INPUT_RETENTION_DAYS`. El resultado y las
+    /// correcciones siguen; solo el archivo ya no está.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_deleted_at: Option<u64>,
+    /// Secreto de quien envió para firmar los webhooks de este trabajo. Nunca sale en una respuesta
+    /// ni en un webhook: solo se guarda en el archivo del trabajo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub callback_secret: Option<String>,
+    /// Días que se guarda el original una vez terminado, si quien envió lo pidió.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_retention_days: Option<u64>,
+}
+
+/// Correcciones humanas acumuladas sobre un trabajo. Cada corrección pisa los campos que trae
+/// y deja los demás; el registro completo sigue en `corrections.jsonl` (entrenamiento).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Revision {
+    #[serde(default)]
+    pub fields: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewer: Option<String>,
+    #[serde(default)]
+    pub gold: bool,
+    pub at: u64,
+    pub corrections: u32,
+}
+
+impl Revision {
+    /// Suma una corrección: sus campos pisan a los anteriores; el texto, si viene, reemplaza.
+    pub fn sumar(&mut self, fields: &BTreeMap<String, String>, text: Option<&str>, reviewer: Option<&str>, gold: bool, at: u64) {
+        for (k, v) in fields {
+            self.fields.insert(k.clone(), v.clone());
+        }
+        if let Some(t) = text {
+            self.text = Some(t.to_string());
+        }
+        if reviewer.is_some() {
+            self.reviewer = reviewer.map(str::to_string);
+        }
+        self.gold |= gold;
+        self.at = at;
+        self.corrections += 1;
+    }
 }
 
 impl Job {
@@ -72,7 +124,24 @@ impl Job {
             "needs_review": self.result.as_ref().map(|r| r.needs_review),
             "backend": self.result.as_ref().map(|r| r.route.backend.clone()),
             "error": self.error,
+            "reviewed": self.review.is_some(),
+            "metadata": self.metadata,
         })
+    }
+
+    /// Los campos que valen: los leídos, con las correcciones humanas encima.
+    pub fn campos_finales(&self) -> BTreeMap<String, String> {
+        let mut m: BTreeMap<String, String> = self
+            .result
+            .as_ref()
+            .map(|r| r.fields.iter().map(|(k, v)| (k.clone(), v.value.clone())).collect())
+            .unwrap_or_default();
+        if let Some(r) = &self.review {
+            for (k, v) in &r.fields {
+                m.insert(k.clone(), v.clone());
+            }
+        }
+        m
     }
 }
 
@@ -208,6 +277,35 @@ impl Store {
 
     pub fn dir_entradas(&self) -> PathBuf {
         self.dir.join("inputs")
+    }
+
+    /// Borra solo el documento original de los trabajos terminados (o fallidos) sin actividad desde
+    /// hace N días: los del trabajo (`input_retention_days`, lo pidió quien lo envió) o, si no dijo
+    /// nada, `por_defecto` (`VLKR_INPUT_RETENTION_DAYS`; 0 = no borra). El trabajo, su resultado y sus
+    /// correcciones siguen, y quien lo envió los puede seguir leyendo. Devuelve cuántos originales borró.
+    pub async fn purgar_entradas(&self, por_defecto: u64) -> usize {
+        let t = ahora();
+        let mut n = 0;
+        let Ok(jobs) = self.listar(usize::MAX).await else { return 0 };
+        for j in jobs.iter().filter(|j| {
+            let dias = j.input_retention_days.unwrap_or(por_defecto);
+            dias > 0
+                && j.input_deleted_at.is_none()
+                && j.updated_at < t.saturating_sub(dias * 86_400)
+                && matches!(j.state, JobState::Done | JobState::Failed)
+        }) {
+            if tokio::fs::remove_file(self.ruta_input(&j.id)).await.is_err() && self.ruta_input(&j.id).exists() {
+                continue;
+            }
+            // Releer justo antes de escribir: una corrección pudo llegar mientras tanto.
+            if let Some(mut actual) = self.obtener(&j.id).await {
+                actual.input_deleted_at = Some(ahora());
+                if self.guardar(&actual).await.is_ok() {
+                    n += 1;
+                }
+            }
+        }
+        n
     }
 
     /// Purga por retención. Devuelve cuántos trabajos borró.

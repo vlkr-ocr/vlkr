@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 use vlkr_core::backend::{BackendError, BackendOutput};
 use vlkr_core::mime;
 
-use crate::app::{sha256_hex, Shared};
+use crate::app::{sha256_hex, Aviso, Shared};
 use crate::pool::WorkerInfo;
 use crate::settings::{host_permitido, iguales};
 use crate::store::{ahora, Job, JobState};
@@ -145,6 +145,44 @@ struct Entrada {
     language: Option<String>,
     max_pages: Option<u32>,
     callback_url: Option<String>,
+    /// Secreto para firmar los webhooks de este trabajo (cabecera `x-vlkr-callback-secret`, nunca en
+    /// la URL): quien envía no necesita compartir `VLKR_WEBHOOK_SECRET` con el servidor.
+    callback_secret: Option<String>,
+    /// Días que se guarda el original de este trabajo una vez terminado (pisa
+    /// `VLKR_INPUT_RETENTION_DAYS`).
+    input_retention_days: Option<u64>,
+    metadata: Option<serde_json::Map<String, Value>>,
+}
+
+/// `metadata`: un objeto JSON plano, de quien envía, que vlkr guarda y devuelve sin leerlo.
+/// Pequeño a propósito: es para saber de dónde vino el documento, no para guardar datos.
+fn metadata_valida(v: &str) -> Result<serde_json::Map<String, Value>, ApiError> {
+    const MAX_BYTES: usize = 2048;
+    const MAX_CLAVES: usize = 16;
+    if v.len() > MAX_BYTES {
+        return Err(mala(format!("metadata: máximo {MAX_BYTES} bytes")));
+    }
+    let m = match serde_json::from_str::<Value>(v) {
+        Ok(Value::Object(m)) => m,
+        _ => return Err(mala("metadata: un objeto JSON, p. ej. {\"source\":\"koe\"}")),
+    };
+    if m.len() > MAX_CLAVES {
+        return Err(mala(format!("metadata: máximo {MAX_CLAVES} claves")));
+    }
+    for (k, x) in &m {
+        if k.is_empty() || k.len() > 64 || !k.chars().all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c)) {
+            return Err(mala("metadata: claves de letras, números, _ - . (máx. 64)"));
+        }
+        let simple = match x {
+            Value::String(t) => t.chars().count() <= 256,
+            Value::Number(_) | Value::Bool(_) | Value::Null => true,
+            _ => false,
+        };
+        if !simple {
+            return Err(mala(format!("metadata.{k}: solo textos (máx. 256), números, true/false o null")));
+        }
+    }
+    Ok(m)
 }
 
 impl Entrada {
@@ -176,6 +214,14 @@ impl Entrada {
             }
             "max_pages" => self.max_pages = Some(v.parse().map_err(|_| mala("max_pages: entero"))?),
             "callback_url" => self.callback_url = Some(v),
+            "input_retention_days" => {
+                let d: u64 = v.parse().map_err(|_| mala("input_retention_days: entero de días"))?;
+                if !(1..=3650).contains(&d) {
+                    return Err(mala("input_retention_days: de 1 a 3650 días"));
+                }
+                self.input_retention_days = Some(d);
+            }
+            "metadata" => self.metadata = Some(metadata_valida(&v)?),
             "filename" => self.filename = Some(v),
             _ => {}
         }
@@ -187,6 +233,13 @@ async fn leer_entrada(app: &Shared, params: HashMap<String, String>, req: Reques
     let mut e = Entrada::default();
     for (k, v) in params {
         e.campo(&k, v)?;
+    }
+    if let Some(s) = req.headers().get("x-vlkr-callback-secret").and_then(|v| v.to_str().ok()) {
+        let s = s.trim();
+        if s.len() < 16 || s.len() > 256 {
+            return Err(mala("x-vlkr-callback-secret: de 16 a 256 caracteres"));
+        }
+        e.callback_secret = Some(s.to_string());
     }
     let tipo = req
         .headers()
@@ -285,10 +338,15 @@ async fn crear_trabajo(app: &Shared, mut e: Entrada, idem: Option<String>) -> Re
         min_confidence: e.min_confidence,
         language: e.language,
         max_pages: e.max_pages,
+        callback_secret: e.callback_url.as_ref().and(e.callback_secret),
         callback_url: e.callback_url,
         idempotency_key: idem,
         result: None,
         error: None,
+        review: None,
+        metadata: e.metadata,
+        input_deleted_at: None,
+        input_retention_days: e.input_retention_days,
     };
     app.store
         .crear(&job, &bytes)
@@ -306,6 +364,9 @@ fn con_id(job: &Job) -> Value {
     if let Some(m) = v.as_object_mut() {
         m.insert("job_id".into(), json!(job.id));
         m.insert("state".into(), json!(job.state));
+        if let Some(md) = &job.metadata {
+            m.insert("metadata".into(), json!(md));
+        }
     }
     v
 }
@@ -377,6 +438,9 @@ async fn ver(State(app): State<Shared>, Path(id): Path<String>) -> Result<Json<V
     let j = app.store.obtener(&id).await.ok_or_else(no_existe)?;
     let mut v = j.resumen();
     v["result"] = serde_json::to_value(&j.result).unwrap_or(Value::Null);
+    v["review"] = serde_json::to_value(&j.review).unwrap_or(Value::Null);
+    v["fields_final"] = json!(j.campos_finales());
+    v["input_deleted_at"] = json!(j.input_deleted_at);
     Ok(Json(v))
 }
 
@@ -390,6 +454,13 @@ async fn ver_llm(State(app): State<Shared>, Path(id): Path<String>) -> Result<Js
 
 async fn ver_entrada(State(app): State<Shared>, Path(id): Path<String>) -> Result<Response, ApiError> {
     let j = app.store.obtener(&id).await.ok_or_else(no_existe)?;
+    if j.input_deleted_at.is_some() {
+        return Err(ApiError(
+            StatusCode::GONE,
+            "VLKR_E_INPUT_DELETED",
+            "el documento original se borró por retención (VLKR_INPUT_RETENTION_DAYS); el resultado sigue".into(),
+        ));
+    }
     let b = app.store.entrada(&id).await.ok_or_else(no_existe)?;
     Ok(([(header::CONTENT_TYPE, j.mime.clone())], Body::from(b)).into_response())
 }
@@ -427,20 +498,22 @@ struct Correccion {
 }
 
 async fn corregir(State(app): State<Shared>, Json(c): Json<Correccion>) -> Result<Json<Value>, ApiError> {
-    let j = app.store.obtener(&c.job_id).await.ok_or_else(no_existe)?;
+    let mut j = app.store.obtener(&c.job_id).await.ok_or_else(no_existe)?;
     if c.fields.is_empty() && c.text.is_none() {
         return Err(mala("envía `fields` o `text`"));
     }
+    let reviewer = c.reviewer.map(|r| r.chars().take(100).collect::<String>());
     let original: BTreeMap<String, String> = j
         .result
         .as_ref()
         .map(|r| r.fields.iter().map(|(k, v)| (k.clone(), v.value.clone())).collect())
         .unwrap_or_default();
+    let at = ahora();
     let linea = json!({
         "job_id": j.id,
-        "at": ahora(),
+        "at": at,
         "document_type": j.document_type,
-        "reviewer": c.reviewer.map(|r| r.chars().take(100).collect::<String>()),
+        "reviewer": reviewer,
         "gold": c.gold,
         "fields": c.fields,
         "text": c.text,
@@ -452,7 +525,15 @@ async fn corregir(State(app): State<Shared>, Json(c): Json<Correccion>) -> Resul
         .agregar_correccion(&linea)
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "VLKR_E_STORAGE", e.to_string()))?;
-    Ok(Json(json!({"saved": true, "job_id": j.id})))
+    // La corrección también queda en el trabajo: `GET /v1/jobs/{id}` da los campos finales.
+    j.review.get_or_insert_with(Default::default).sumar(&c.fields, c.text.as_deref(), reviewer.as_deref(), c.gold, at);
+    j.updated_at = at;
+    app.store
+        .guardar(&j)
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "VLKR_E_STORAGE", e.to_string()))?;
+    app.avisar(&j, Aviso::Corrected);
+    Ok(Json(json!({"saved": true, "job_id": j.id, "fields_final": j.campos_finales()})))
 }
 
 #[derive(Deserialize)]
