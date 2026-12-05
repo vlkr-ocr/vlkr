@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>vlkr — read IDs and invoices on CPU, validate what you read, escalate only the hard ones</title>
+    <meta
+      name="description"
+      content="vlkr is an OCR engine in Rust: it reads ID cards, invoices and receipts on a VPS with no GPU, validates every field and escalates to an expensive model only when it has to. A 10 MB binary. MIT."
+    />
+    <link rel="canonical" href="https://vlkr-ocr.github.io/vlkr/en/" />
+    <link rel="alternate" hreflang="es" href="https://vlkr-ocr.github.io/vlkr/" />
+    <link rel="alternate" hreflang="en" href="https://vlkr-ocr.github.io/vlkr/en/" />
+    <link rel="alternate" hreflang="x-default" href="https://vlkr-ocr.github.io/vlkr/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content="https://vlkr-ocr.github.io/vlkr/en/" />
+    <meta property="og:title" content="vlkr — read on CPU, validate, escalate rarely" />
+    <meta property="og:description" content="OCR in Rust for IDs, invoices and receipts: reads on a VPS with no GPU, validators decide, and only the hard documents go up to a GPU or an API." />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0a0506" />
+    <link rel="icon" href="../brand/vlkr-mark.svg" type="image/svg+xml" />
+    <link rel="preload" href="../fonts/inter.woff2" as="font" type="font/woff2" crossorigin />
+    <script>
+      document.documentElement.classList.add("js");
+    </script>
+    <link rel="stylesheet" href="../styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <canvas id="field" aria-hidden="true"></canvas>
+
+    <header class="bar">
+      <div class="bar-in">
+        <a class="brand" href="#top"><img src="../brand/vlkr-mark.svg" width="28" height="28" alt="" decoding="async" />vlkr</a>
+        <nav aria-label="Sections">
+          <a href="#how">How it decides</a>
+          <a href="#modes">Modes</a>
+          <a href="#studio">Studio</a>
+          <a href="#api">API</a>
+          <a href="#status">Status</a>
+        </nav>
+        <a class="lang" href="../" hreflang="es" lang="es" aria-label="Leer en español">ES</a>
+        <a class="btn btn-accent btn-sm" href="#start">Get started</a>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- 1 · Hero -->
+      <section class="hero" id="top" data-shape="doc">
+        <div class="wrap">
+          <p class="eyebrow"><span class="dot"></span> 0.1 alpha · MIT · made in Rust</p>
+          <h1 class="display"><span class="line">Read on CPU.</span><span class="line accent">Escalate rarely.</span></h1>
+          <p class="pron">vlkr · say “Valkyr”</p>
+          <div class="hero-row">
+            <p class="lede">
+              Reads <b>ID cards, invoices and receipts</b> on a VPS with no GPU. Validates what it reads. Escalates to an expensive
+              model only when it has to, and tells you whether the document left your server.
+            </p>
+            <div class="ctas">
+              <a class="btn btn-accent" href="#start">Start in 1 minute <span aria-hidden="true">→</span></a>
+              <a class="btn btn-ghost" href="https://github.com/vlkr-ocr/vlkr">View on GitHub</a>
+            </div>
+          </div>
+          <ul class="stats" aria-label="Measured numbers">
+            <li><b>10 MB</b><span>binary that starts instantly</span></li>
+            <li><b>~17 MB</b><span>of RAM with the server idle</span></li>
+            <li><b>306 ms</b><span>for a 6-page digital PDF</span></li>
+            <li><b>0</b><span>bytes leave your server with <code>cpu-only</code></span></li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 2 · Reads with -->
+      <section class="strip" aria-label="Reads with" data-shape="scatter">
+        <div class="marquee" aria-hidden="true">
+          <div class="track">
+            <span>PP-OCRv6</span><i></i><span>Tesseract</span><i></i><span>PaddleOCR-VL</span><i></i><span>GLM-OCR</span><i></i><span>Claude</span><i></i><span>Google Vision</span><i></i><span>OpenAI</span><i></i><span>n8n</span><i></i><span>Docker</span><i></i>
+            <span>PP-OCRv6</span><i></i><span>Tesseract</span><i></i><span>PaddleOCR-VL</span><i></i><span>GLM-OCR</span><i></i><span>Claude</span><i></i><span>Google Vision</span><i></i><span>OpenAI</span><i></i><span>n8n</span><i></i><span>Docker</span><i></i>
+          </div>
+        </div>
+        <p class="sr-only">Reads with PP-OCRv6, Tesseract, PaddleOCR-VL, GLM-OCR, Claude, Google Vision and OpenAI, and works from n8n or with Docker.</p>
+      </section>
+
+      <!-- 3 · Numbers -->
+      <section class="numbers" data-shape="scatter">
+        <div class="wrap grid-3">
+          <div class="num"><b data-count="4">4</b><span>tiers: digital text, CPU OCR, GPU and API. Each document climbs only as far as it needs.</span></div>
+          <div class="num"><b data-count="5">5</b><span>routes, from <code>cpu-only</code> to <code>api-only</code>, per recipe, per document type or per request.</span></div>
+          <div class="num"><b data-count="22" data-suffix=" MB">22 MB</b><span>peak RAM reading a 6-page digital PDF. It fits next to n8n.</span></div>
+        </div>
+      </section>
+
+      <!-- 4 · Why -->
+      <section class="why" id="why" data-shape="scatter">
+        <div class="wrap">
+          <p class="eyebrow">Why vlkr</p>
+          <h2 class="h2">Not another OCR model. The one that decides.</h2>
+          <p class="sub">It uses other people's models (Tesseract, PaddleOCR-VL, GLM-OCR, Claude, Google) and swaps them by configuration. What it adds is the decision: when the result is good enough, when to escalate, and when to believe nobody.</p>
+          <div class="cards two">
+            <article class="card in">
+              <p class="tag">if you use</p>
+              <h3>A vision LLM for everything</h3>
+              <p>You pay tokens even for a sharp photo, and it says “confidence 1.0” about a misread tax ID.</p>
+              <p class="fix">Reads on CPU first, escalates only the hard ones, and validators decide, not the model's confidence.</p>
+            </article>
+            <article class="card in">
+              <p class="tag">if you use</p>
+              <h3>Plain Tesseract</h3>
+              <p>You get text, not fields, and it cannot tell when it got something wrong.</p>
+              <p class="fix">Extracts fields by recipe, normalizes them and validates them.</p>
+            </article>
+            <article class="card in">
+              <p class="tag">if you use</p>
+              <h3>A Python OCR stack</h3>
+              <p>Gigabytes of image, torch, slow start; it does not fit next to n8n.</p>
+              <p class="fix">A 10 MB binary that starts instantly.</p>
+            </article>
+            <article class="card in">
+              <p class="tag">if you use</p>
+              <h3>A cloud service</h3>
+              <p>The document leaves your network.</p>
+              <p class="fix"><code>cpu-only</code> guarantees nothing leaves, and every response says whether anything did.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5 · How it decides (pinned) -->
+      <section class="how" id="how" data-shape="none">
+        <div class="how-pin">
+          <div class="wrap how-grid">
+            <div class="how-copy">
+              <p class="eyebrow">How it decides</p>
+              <ol class="steps">
+                <li data-step="0">
+                  <h3>A photo arrives</h3>
+                  <p>From WhatsApp, a scanner or a PDF. Before any OCR it measures sharpness and resolution: if the photo is blurred it answers <code>unreadable</code> and asks for another one, at no cost.</p>
+                </li>
+                <li data-step="1">
+                  <h3>Read on CPU</h3>
+                  <p>Tier 0: a PDF's digital text, for free. Tier 1: PP-OCRv6 inside the process, with Tesseract as fallback. All on your VPS.</p>
+                </li>
+                <li data-step="2">
+                  <h3>The gate validates</h3>
+                  <p>Required fields from the recipe, check digits of CURP and NIT, Panama ID and RUC numbers, possible dates, amounts. No single signal decides.</p>
+                </li>
+                <li data-step="3">
+                  <h3>Answer or escalate</h3>
+                  <p>If it passes, it answers. If in doubt, it goes up to the GPU (tier 2) or an API (tier 3). If nothing passes, <code>review</code> with the best candidate and the reasons.</p>
+                </li>
+              </ol>
+            </div>
+
+            <div class="demo" data-step="0" aria-hidden="true">
+              <div class="win">
+                <div class="win-bar"><i></i><i></i><i></i><span>cedula.jpg · WhatsApp photo</span></div>
+                <div class="win-body">
+                  <div class="idcard">
+                    <p class="id-h">ID card · sample</p>
+                    <div class="id-photo"></div>
+                    <div class="id-f f-num"><small>number</small><b>8-123-456<span class="bb"></span></b></div>
+                    <div class="id-f f-name"><small>name</small><b>JUAN PEREZ<span class="bb"></span></b></div>
+                    <div class="id-lines"><i></i><i></i></div>
+                    <span class="id-scan"></span>
+                  </div>
+                  <span class="q-chip">sharpness ✓ · resolution ✓</span>
+                </div>
+              </div>
+              <div class="panel">
+                <p class="p-t">cascade · cpu-then-api</p>
+                <ol class="tiers">
+                  <li class="t0"><b>0</b><span>digital text</span><em>no text: next</em></li>
+                  <li class="t1"><b>1</b><span>PP-OCRv6 · CPU</span><em>read</em></li>
+                  <li class="t2"><b>2</b><span>GPU · PaddleOCR-VL</span><em>not needed</em></li>
+                  <li class="t3"><b>3</b><span>API · Claude, Google, OpenAI</span><em>not needed</em></li>
+                </ol>
+                <div class="gate"><span>numero · cedula_pa ✓</span><span>nombre · required ✓</span></div>
+                <div class="p-json">
+                  <span class="lg">{ <span class="k">"status"</span>: <span class="v">"ok"</span>,</span>
+                  <span class="lg">  <span class="k">"fields"</span>: { <span class="k">"numero"</span>: <span class="v">"8-123-456"</span>,</span>
+                  <span class="lg">              <span class="k">"nombre"</span>: <span class="v">"JUAN PEREZ"</span> },</span>
+                  <span class="lg">  <span class="k">"route"</span>: { <span class="k">"tier"</span>: <span class="n">1</span>,</span>
+                  <span class="lg">             <span class="k">"escalated"</span>: <span class="n">false</span> },</span>
+                  <span class="lg">  <span class="k">"cost"</span>: { <span class="k">"external_calls"</span>: <span class="n">0</span>,</span>
+                  <span class="lg">            <span class="k">"left_server"</span>: <span class="n">false</span> } }</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="how-progress" aria-hidden="true"><span></span></div>
+        </div>
+      </section>
+
+      <!-- 6 · Statement -->
+      <section class="statement" data-shape="check">
+        <div class="wrap">
+          <p class="reveal" data-hl="review validators decide">A model that says 1.0 about a tax ID with the wrong check digit ends up in review. Validators decide, not confidence.</p>
+        </div>
+      </section>
+
+      <!-- 7 · Modes -->
+      <section class="modes" id="modes" data-shape="tiers">
+        <div class="wrap">
+          <p class="eyebrow">Modes</p>
+          <h2 class="h2">A VPS with no GPU, or a machine with several.</h2>
+          <p class="sub">Without <code>--config</code>, vlkr builds its configuration from a profile: <code>--profile</code> or <code>VLKR_PROFILE</code>. <code>vlkr doctor</code> tells you which profile you got and what is missing.</p>
+          <div class="cards two">
+            <article class="card mode in">
+              <p class="tag ok">default</p>
+              <h3>light</h3>
+              <p class="for">For a VPS with no GPU, next to n8n.</p>
+              <dl>
+                <dt>tier 0</dt><dd>Digital text: PDF, text, HTML</dd>
+                <dt>tier 1</dt><dd>PP-OCRv6 in the process → Tesseract as fallback</dd>
+                <dt>tier 3</dt><dd>The APIs whose key exists: Claude, Google, OpenAI</dd>
+              </dl>
+              <div class="code"><pre><code><span class="c"># everything on CPU</span>
+vlkr serve</code></pre><button type="button" class="copy">Copy</button></div>
+            </article>
+            <article class="card mode in">
+              <p class="tag warn">with GPU</p>
+              <h3>heavy</h3>
+              <p class="for">For a machine or a pod with a GPU.</p>
+              <dl>
+                <dt>tier 1</dt><dd>PP-OCRv6 on the GPU (<code>v6-medium</code>) → Tesseract</dd>
+                <dt>tier 2</dt><dd>One or several GPU models, in order; if the first fails, the next one reads</dd>
+                <dt>tier 3</dt><dd>Same as light</dd>
+              </dl>
+              <div class="code"><pre><code>VLKR_PROFILE=heavy \
+VLKR_GPU_MODELS=<span class="s">"paddleocr-vl=http://localhost:8000/v1#PaddlePaddle/PaddleOCR-VL-1.6"</span> \
+vlkr serve</code></pre><button type="button" class="copy">Copy</button></div>
+            </article>
+          </div>
+          <ul class="routes" aria-label="Routes">
+            <li class="in"><code>cascade</code><b>0 → 1 → 2 → 3</b><span>The default.</span></li>
+            <li class="in"><code>cpu-only</code><b>0 → 1</b><span>Nothing leaves the server.</span></li>
+            <li class="in"><code>direct-gpu</code><b>2</b><span>A GPU is always there; complex tables.</span></li>
+            <li class="in"><code>cpu-then-api</code><b>0 → 1 → 3</b><span>No GPU of your own; pay per use for the hard ones.</span></li>
+            <li class="in"><code>api-only</code><b>3</b><span>Low volume, no wish to run models.</span></li>
+          </ul>
+          <p class="sub small">GPU workers connect to the server themselves and ask for work: no open port and no fixed IP on the pod. If a worker stops sending heartbeats, its task goes back to the queue.</p>
+        </div>
+      </section>
+
+      <!-- 8 · VLKR Studio -->
+      <section class="studio" id="studio" data-shape="check">
+        <div class="scan" aria-hidden="true"><span></span></div>
+        <div class="wrap">
+          <p class="eyebrow">VLKR Studio</p>
+          <h2 class="h2">A person reviews only what is in doubt.</h2>
+          <p class="sub">Human review and training, served by vlkr itself at <code>/studio</code>. The Docker image and each release's archives already include it.</p>
+          <ol class="checks">
+            <li class="in"><b>Documents</b><span>Upload documents and watch the queue live: state, backend, tier.</span></li>
+            <li class="in"><b>Review</b><span>Only what vlkr flagged: the document with the field boxes, the fields with their validator. Correct them and mark them as gold.</span></li>
+            <li class="in"><b>Recipes</b><span>Which fields each document type expects, with which pattern and validator.</span></li>
+            <li class="in"><b>Training</b><span>How many corrections there are, start a training run, history and log; export the gold set.</span></li>
+            <li class="in"><b>Technical panel</b><span>Health, workers per pool, backends per tier and analytics.</span></li>
+          </ol>
+          <p class="sub small">Each correction is stored on the job and sent by webhook. With the gold set, <code>vlkr eval</code> measures CER, WER and per-field F1 and only promotes a model that improves.</p>
+        </div>
+      </section>
+
+      <!-- 9 · API -->
+      <section class="api" id="api" data-shape="braces">
+        <div class="wrap">
+          <p class="eyebrow">API</p>
+          <h2 class="h2">One call. A <code>status</code> a bot understands.</h2>
+          <p class="sub"><code>ok</code> carries on, <code>review</code> asks for confirmation, <code>unreadable</code> asks for another photo. <code>fields</code> is for your app; <code>text</code> and <code>markdown</code> are for an LLM.</p>
+          <div class="api-grid">
+            <ul class="eps">
+              <li class="in"><span class="m post">POST</span><span class="p">/v1/read</span><span class="d">Read with a bounded wait (202 if it takes longer).</span></li>
+              <li class="in"><span class="m post">POST</span><span class="p">/v1/jobs</span><span class="d">Queue, with <code>callback_url</code>, <code>metadata</code> and <code>Idempotency-Key</code>.</span></li>
+              <li class="in"><span class="m">GET</span><span class="p">/v1/jobs/{id}</span><span class="d">Result, with <code>review</code> and <code>fields_final</code>.</span></li>
+              <li class="in"><span class="m">GET</span><span class="p">/v1/events</span><span class="d">SSE stream of state changes.</span></li>
+              <li class="in"><span class="m post">POST</span><span class="p">/v1/corrections</span><span class="d">Human corrections; stored on the job and sent by webhook.</span></li>
+              <li class="in"><span class="m">GET</span><span class="p">/health · /openapi.json · /metrics</span><span class="d">Health, contract and Prometheus.</span></li>
+            </ul>
+            <div class="in">
+              <div class="tabs" role="tablist" aria-label="Language">
+                <button type="button" role="tab" id="tab-curl" aria-selected="true" aria-controls="pane-curl">curl</button>
+                <button type="button" role="tab" id="tab-py" aria-selected="false" aria-controls="pane-py" tabindex="-1">Python</button>
+                <button type="button" role="tab" id="tab-ts" aria-selected="false" aria-controls="pane-ts" tabindex="-1">TypeScript</button>
+              </div>
+              <div class="code" role="tabpanel" id="pane-curl" aria-labelledby="tab-curl"><pre><code>curl -F file=@cedula.jpg -F document_type=cedula \
+     http://127.0.0.1:8015/v1/read</code></pre><button type="button" class="copy">Copy</button></div>
+              <div class="code" role="tabpanel" id="pane-py" aria-labelledby="tab-py" hidden><pre><code><span class="k">import</span> httpx
+r = httpx.post(<span class="s">"http://localhost:8015/v1/read"</span>,
+               params={<span class="s">"document_type"</span>: <span class="s">"factura"</span>},
+               headers={<span class="s">"x-api-key"</span>: <span class="s">"…"</span>},
+               files={<span class="s">"file"</span>: open(<span class="s">"factura.pdf"</span>, <span class="s">"rb"</span>)})
+doc = r.json()
+<span class="k">if</span> doc[<span class="s">"status"</span>] == <span class="s">"ok"</span>:
+    print(doc[<span class="s">"fields"</span>][<span class="s">"total"</span>][<span class="s">"value"</span>])</code></pre><button type="button" class="copy">Copy</button></div>
+              <div class="code" role="tabpanel" id="pane-ts" aria-labelledby="tab-ts" hidden><pre><code><span class="k">const</span> form = <span class="k">new</span> FormData();
+form.append(<span class="s">"file"</span>, blob, <span class="s">"factura.pdf"</span>);
+form.append(<span class="s">"document_type"</span>, <span class="s">"factura"</span>);
+<span class="k">const</span> doc = <span class="k">await</span> fetch(<span class="s">"http://localhost:8015/v1/read"</span>, {
+  method: <span class="s">"POST"</span>, headers: { <span class="s">"x-api-key"</span>: <span class="s">"…"</span> }, body: form,
+}).then((r) =&gt; r.json());</code></pre><button type="button" class="copy">Copy</button></div>
+            </div>
+          </div>
+          <p class="sub small">Coming in over WhatsApp? n8n downloads the attachment with Meta's token and sends it to <code>/v1/read</code>: vlkr does not have (and should not have) that token.</p>
+        </div>
+      </section>
+
+      <!-- 10 · Get started -->
+      <section class="start" id="start" data-shape="scatter">
+        <div class="wrap">
+          <p class="eyebrow">Start in 1 minute</p>
+          <h2 class="h2">Install, start, read.</h2>
+          <ol class="setup">
+            <li class="in">
+              <p><b>1</b> Install, in one line and without admin rights</p>
+              <div class="tabs" role="tablist" aria-label="System">
+                <button type="button" role="tab" id="tab-win" aria-selected="true" aria-controls="pane-win">Windows</button>
+                <button type="button" role="tab" id="tab-nix" aria-selected="false" aria-controls="pane-nix" tabindex="-1">Linux and macOS</button>
+                <button type="button" role="tab" id="tab-docker" aria-selected="false" aria-controls="pane-docker" tabindex="-1">Docker</button>
+              </div>
+              <div class="code" role="tabpanel" id="pane-win" aria-labelledby="tab-win"><pre><code>irm https://raw.githubusercontent.com/vlkr-ocr/vlkr/main/install.ps1 | iex</code></pre><button type="button" class="copy">Copy</button></div>
+              <div class="code" role="tabpanel" id="pane-nix" aria-labelledby="tab-nix" hidden><pre><code>curl -fsSL https://raw.githubusercontent.com/vlkr-ocr/vlkr/main/install.sh | sh</code></pre><button type="button" class="copy">Copy</button></div>
+              <div class="code" role="tabpanel" id="pane-docker" aria-labelledby="tab-docker" hidden><pre><code>curl -fsSLO https://raw.githubusercontent.com/vlkr-ocr/vlkr/main/compose.yml
+echo <span class="s">"VLKR_API_KEYS=$(openssl rand -hex 16)"</span> &gt; .env
+docker compose up -d</code></pre><button type="button" class="copy">Copy</button></div>
+              <div class="note"><span><b>Available once the first release is tagged.</b> The installers and the Docker image download a release's files, and there is none yet.</span></div>
+              <div class="today">
+                <p>What works today, from source (Rust 1.89):</p>
+                <div class="code"><pre><code>cargo install --git https://github.com/vlkr-ocr/vlkr vlkr</code></pre><button type="button" class="copy">Copy</button></div>
+              </div>
+            </li>
+            <li class="in">
+              <p><b>2</b> Start it and open Studio <span class="muted">(no key needed on your own machine)</span></p>
+              <div class="code"><pre><code>vlkr serve        <span class="c"># → http://127.0.0.1:8015/studio/</span></code></pre><button type="button" class="copy">Copy</button></div>
+            </li>
+            <li class="in">
+              <p><b>3</b> Read a document</p>
+              <div class="code"><pre><code>vlkr run cedula.jpg --type cedula</code></pre><button type="button" class="copy">Copy</button></div>
+            </li>
+          </ol>
+          <p class="sub small">Something missing? <code>vlkr doctor</code> tells you what. Outside Docker, scanned PDFs need <code>pdftoppm</code> (Poppler).</p>
+        </div>
+      </section>
+
+      <!-- 11 · Principles -->
+      <section class="principles" data-shape="scatter">
+        <div class="wrap grid-3 stagger">
+          <article class="pr in">
+            <span class="ico" aria-hidden="true">10</span>
+            <span class="fill" aria-hidden="true"><i></i></span>
+            <h3>Light</h3>
+            <p>A 10 MB binary, no torch, no gigabyte images. It looks after the VPS it shares with n8n: by default it uses half the cores.</p>
+          </article>
+          <article class="pr in">
+            <span class="ico" aria-hidden="true">✓</span>
+            <span class="fill" aria-hidden="true"><i></i></span>
+            <h3>Honest</h3>
+            <p>Every response says which tier and backend read the document, how many external calls it made and whether it left the server.</p>
+          </article>
+          <article class="pr in">
+            <span class="ico" aria-hidden="true">⇄</span>
+            <span class="fill" aria-hidden="true"><i></i></span>
+            <h3>Yours</h3>
+            <p>MIT. Recipes go to git, with no keys in them. You switch models by configuration, without touching code.</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- 12 · Status -->
+      <section class="road" id="status" data-shape="scatter">
+        <div class="wrap narrow">
+          <p class="eyebrow">Status and roadmap</p>
+          <h2 class="h2">0.1 alpha. What is there and what is not.</h2>
+          <p class="callout">What is <b>not</b> measured yet: how well it reads real photos of ID cards and invoices. That needs a gold set, and it comes next.</p>
+          <ul class="roadmap">
+            <li class="done">Cascade, five routes and gate</li>
+            <li class="done">Recipes, sanitizers and Latin American validators</li>
+            <li class="done">PP-OCRv6 inside the process</li>
+            <li class="done">light and heavy profiles, and specialized pools</li>
+            <li class="done">Server with on-disk queue, signed webhooks, idempotency and SSE</li>
+            <li class="done">Worker pools with deadlines and retries</li>
+            <li class="done">Corrections, gold set and <code>vlkr eval</code> with a gate</li>
+            <li class="done">VLKR Studio</li>
+            <li>Gold set of real photos, measured in Spanish</li>
+            <li>Cropping, perspective, layout and tables</li>
+            <li>Postgres + S3 store for several nodes</li>
+            <li>n8n community node</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 13 · Final -->
+      <section class="final" data-shape="mark">
+        <div class="wrap">
+          <h2 class="display small"><span class="line">Read it.</span></h2>
+          <p class="sub">From source, today. In one line, once the first release is out.</p>
+          <div class="code wide"><pre><code>cargo install --git https://github.com/vlkr-ocr/vlkr vlkr</code></pre><button type="button" class="copy">Copy</button></div>
+          <div class="ctas center">
+            <a class="btn btn-accent" href="https://github.com/vlkr-ocr/vlkr">View on GitHub</a>
+            <a class="btn btn-ghost" href="https://github.com/vlkr-ocr/vlkr#readme">Read the README (Spanish)</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap foot-in">
+        <a class="brand" href="#top"><img src="../brand/vlkr-mark.svg" width="24" height="24" alt="" decoding="async" />vlkr</a>
+        <nav aria-label="Footer">
+          <a href="https://github.com/vlkr-ocr/vlkr">GitHub</a>
+          <a href="https://github.com/vlkr-ocr/vlkr/blob/main/studio/README.md">VLKR Studio</a>
+          <a href="https://github.com/vlkr-ocr/vlkr/blob/main/LICENSE">MIT licence</a>
+          <a href="../" hreflang="es" lang="es">Español</a>
+        </nav>
+        <p class="muted">Fonts: Inter and JetBrains Mono, SIL OFL 1.1.</p>
+      </div>
+    </footer>
+
+    <script src="../app.js" defer></script>
+  </body>
+</html>
